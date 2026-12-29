@@ -47,7 +47,7 @@
 
   /* ---------- Zeichenfläche ---------- */
   class G {
-    constructor(ctx, pal) { this.x = ctx; this.c = pal; }
+    constructor(ctx, pal) { this.x = ctx; this.c = pal; this.dunkel = pal === EA.PAL.dark; } // dunkel: Schema dieser Zeichnung, bei Vorschaubildern unabhängig von der Seite
     st(o = {}) { const x = this.x; x.lineWidth = o.w || 1.6; x.strokeStyle = o.c || this.c.ink; x.setLineDash(Array.isArray(o.dash) ? o.dash : o.dash ? [6, 4] : []); x.lineCap = o.cap || 'butt'; x.lineJoin = 'round'; }
     end(o) { if (o.fill) { this.x.fillStyle = o.fill; this.x.fill(); } if (o.c !== null && (o.c || o.w || !o.fill)) { this.st(o); this.x.stroke(); } this.x.setLineDash([]); }
     alpha(a, fn) { this.x.save(); this.x.globalAlpha *= a; fn(); this.x.restore(); }
@@ -55,6 +55,8 @@
     clip(x, y, w, h, fn) { this.x.save(); this.x.beginPath(); this.x.rect(x, y, w, h); this.x.clip(); fn(); this.x.restore(); }
     line(a, b, c, d, o) { this.x.beginPath(); this.x.moveTo(a, b); this.x.lineTo(c, d); this.st(o); this.x.stroke(); this.x.setLineDash([]); }
     poly(p, o = {}) { if (p.length < 2) return; this.x.beginPath(); p.forEach((q, i) => (i ? this.x.lineTo(q[0], q[1]) : this.x.moveTo(q[0], q[1]))); if (o.close || o.fill) this.x.closePath(); this.end(o); }
+    /* Linienzug mit gerundeten Ecken */
+    weg(p, r = 12, o = {}) { const X = this.x, d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]); X.beginPath(); X.moveTo(...p[0]); for (let i = 1; i < p.length - 1; i++) X.arcTo(...p[i], ...p[i + 1], Math.min(r, d(p[i - 1], p[i]) / 2, d(p[i], p[i + 1]) / 2)); X.lineTo(...p[p.length - 1]); this.end(o); }
     rect(x, y, w, h, o = {}) { this.x.beginPath(); if (o.r) this.x.roundRect(x, y, w, h, o.r); else this.x.rect(x, y, w, h); this.end(o); }
     circ(x, y, r, o = {}) { this.x.beginPath(); this.x.arc(x, y, Math.max(0, r), 0, 7); this.end(o); }
     ell(x, y, a, b, rot = 0, o = {}) { this.x.beginPath(); this.x.ellipse(x, y, a, b, rot, 0, 7); this.end(o); }
@@ -132,7 +134,8 @@
 
   /* ---------- Instanz eines Beispiels ---------- */
   const each = (m, fn) => m.ctl.forEach((c) => c.it.forEach(fn));
-  EA.state = (m, over) => { const s = { t: 0, play: true, sp: 1 }; each(m, (i) => { if (i.k) s[i.k] = i.v; }); Object.assign(s, over); if (m.init) m.init(s); return s; };
+  EA.TEMPO = 0.5; // Grundtempo aller Animationen; bei 1,00× stimmen angegebene Geschwindigkeiten und Zeitlupen
+  EA.state = (m, over) => { const s = { t: 0, play: true, sp: EA.TEMPO }; each(m, (i) => { if (i.k) s[i.k] = i.v; }); Object.assign(s, over); if (m.init) m.init(s); return s; };
   EA.sim = (m, s, T) => { if (m.step) for (let t = 0; t < T; t += 0.02) { s.t += 0.02; m.step(s, 0.02); } };
   EA.paint = (cv, m, s, pal, w, h) => { const k = Math.min(w / m.W, h / m.H), x = cv.getContext('2d'); x.save(); x.translate((w - m.W * k) / 2, (h - m.H * k) / 2); x.scale(k, k); m.draw(new G(x, pal), s); x.restore(); return k; };
   const size = (cv) => { const r = cv.getBoundingClientRect(), d = Math.min(3, window.devicePixelRatio || 1), w = Math.round(r.width * d), h = Math.round(r.height * d); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, r.width, r.height); return [r.width, r.height]; };
@@ -155,7 +158,7 @@
         e = el('div', { class: 'ctl' }, el('div', { class: 'row' }, el('span', { html: EA.lab(i.l) }), out), inp);
       } else if (i.ty === 'seg') {
         const bs = i.o.map(([v, l]) => el('button', { type: 'button', html: EA.lab(l), onclick: () => set(i.k, v, i) }));
-        upd.push(() => bs.forEach((b, j) => { const a = s[i.k] === i.o[j][0]; b.classList.toggle('active', a); b.setAttribute('aria-pressed', a); }));
+        upd.push(() => bs.forEach((b, j) => { const a = s[i.k] === i.o[j][0]; b.classList.toggle('active', a); b.setAttribute('aria-pressed', a); if (i.o[j][2]) b.hidden = !i.o[j][2](s); })); // dritter Eintrag einer Option: Sichtbarkeit
         e = el('div', { class: 'ctl' }, i.l && el('span', { html: EA.lab(i.l) }), el('div', { class: 'seg' }, bs));
       } else if (i.ty === 'sel') {
         const sel = el('select', { 'aria-label': i.l || i.k, onchange: () => set(i.k, i.o[sel.selectedIndex][0], i) }, i.o.map(([, l]) => el('option', {}, l)));
@@ -191,7 +194,9 @@
     const head = el('div', { class: 'mod-head' }, el('h2', { class: 'mod-title' }, m.titel), m.uebung && el('span', { class: 'ref' }, 'passend zu Übung ' + m.uebung)), view = el('div', { class: 'view' }, stage, pl.length ? plots : null), center = el('div', { class: 'center' }, head, view, bar);
 
     const stats = el('div', { class: 'stats' }); let lastInfo = '';
-    const right = el('aside', { class: 'panel right' }, m.info && el('div', { class: 'card' }, el('h3', {}, 'Kennwerte'), stats), m.formeln.length ? el('div', { class: 'card' }, el('h3', {}, 'Formeln'), m.formeln.map((f) => (typeof f === 'string' ? el('div', { class: 'formel', html: EA.f(f) }) : el('div', { class: 'hint', html: EA.lab(f[0]) })))) : null, m.merke.length ? el('div', { class: 'card' }, el('h3', {}, 'Merke'), el('ul', { class: 'merke' }, m.merke.map((t) => el('li', { html: EA.lab(t) })))) : null);
+    // Formel { f, zu(s) } mit Zusatz, der vom Zustand abhängt: zu liefert [Text, gilt] oder null; der Platz bleibt reserviert
+    const zus = [], zusatz = (f) => { const z = el('span', { class: 'zusatz' }); zus.push([f, z]); return el('div', { class: 'formel' }, el('span', { html: EA.f(f.f) }), ' ', z); };
+    const right = el('aside', { class: 'panel right' }, m.info && el('div', { class: 'card' }, el('h3', {}, 'Kennwerte'), stats), m.formeln.length ? el('div', { class: 'card' }, el('h3', {}, 'Formeln'), m.formeln.map((f) => (f.zu ? zusatz(f) : typeof f === 'string' ? el('div', { class: 'formel', html: EA.f(f) }) : el('div', { class: 'hint', html: EA.lab(f[0]) })))) : null, m.merke.length ? el('div', { class: 'card' }, el('h3', {}, 'Merke'), el('ul', { class: 'merke' }, m.merke.map((t) => el('li', { html: EA.lab(t) })))) : null);
     let ext = null; if (m.tabelle) { ext = el('div', { class: 'card' }); right.prepend(ext); ext.addEventListener('click', (e) => { const r = e.target.closest('[data-pick]'); if (r) { m.pick(s, r.dataset.pick); touch(); } }); }
     sec.append(el('div', { class: 'layout' }, left, center, right)); root.append(sec);
 
@@ -242,6 +247,7 @@
       if (!run || now - lastText > 100) {
         lastText = now;
         if (m.info) { const t = m.info(s).map(([k, v, u]) => `<div class="stat"><span class="k">${EA.lab(k)}</span><span class="v"><b>${v}</b>${u ? ' ' + EA.lab(u) : ''}</span></div>`).join(''); if (t !== lastInfo) stats.innerHTML = lastInfo = t; }
+        for (const [f, z] of zus) { const r = f.zu(s), c = 'zusatz' + (r ? (r[1] ? ' an ok' : ' an') : ''); if (r && z._t !== r[0]) z.innerHTML = EA.f((z._t = r[0])); if (z.className !== c) z.className = c; }
         if (ext) { const t = m.tabelle(s); if (t !== ext._t) ext.innerHTML = ext._t = t; }
       }
       dirty = false;

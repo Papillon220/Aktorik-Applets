@@ -60,6 +60,11 @@
   const U2n = 60 / (2 * Math.PI);
   const nU = (Mo, U, c) => (U / c - (M.R / c / c) * Mo) * U2n; // Drehzahl für Moment, Spannung, Konstante
   const Mmax = M.c * M.Imax, nOF = nU(Mmax, M.Umax, M.c), n0 = nU(0, M.Umax, M.c), nn = nU(M.Mn, M.Umax, M.c);
+  /* Stationaritätsbedingungen: geprüft wird die rechte Seite der jeweiligen DGL mit den angezeigten Größen.
+     Schwellen 2 mV und 2 mNm: Die Drehzahl liegt dann höchstens rund 0,2 % neben dem Endwert. */
+  const NULL = ['= 0 \\t{(stationär)}', true];
+  const statEl = (s) => { const e = s.U - (M.c * s.phi / 100) * s.w - M.R * s.i; return Math.abs(e) < 0.002 ? NULL : s.lim && Math.abs(s.i) > M.Imax - 1e-6 && e * s.i > 0 ? ['\\t{(}i_A \\t{begrenzt)}', false] : null; };
+  const statMe = (s) => { const Mo = (M.c * s.phi / 100) * s.i; return Math.abs(Mo - s.ML * (sgn(s.w) || sgn(Mo) || 1)) < 0.002 ? NULL : s.w === 0 && Math.abs(Mo) < s.ML ? ['\\t{(Stillstand)}', false] : null; };
   EA.add({
     id: 'gleichstrommotor-simulation', kap: 2, kurz: 'DC-Motor: Simulation & Arbeitsbereiche', titel: 'Fremderregter Gleichstrommotor: Simulation, Arbeitsbereiche, Feldschwächung', uebung: '1.3 und 3.1', thumb: { werte: { ML: 0.5 }, t: 2 },
     ctl: [
@@ -81,20 +86,31 @@
       const C = g.c, c = (M.c * s.phi) / 100, Mo = c * s.i, no = s.w * U2n, nmax = 6000, dmax = 3.4;
       const p = [[0, Mmax], [nOF, Mmax]], fw = [[nOF, Mmax]]; for (let x = nOF; x <= nmax; x += 60) fw.push([x, (Mmax * nOF) / x]);
       const D = (x) => 0.72 - 0.17 * (x / nn) ** 2, d = [[0, 0]]; for (let x = 0; x <= nn; x += 40) d.push([x, D(x)]); d.push([nn, M.Mn], [n0, 0]);
-      const A = [[0, 0], ...p, [n0, 0]], px = 62, py = 40, pw = 510, ph = 420;
+      const A = [[0, 0], ...p, [n0, 0]], px = 62, py = 40, pw = 470, ph = 420;
       const q = g.plot({ x: px, y: py, w: pw, h: ph, fs: 14, xr: [0, nmax], yr: [0, dmax], yt: [0, 0.5, 1, 1.5, 2, 2.5, 3], xl: 'Drehzahl n_{Mo} / min^{−1}', yl: 'Drehmoment M_{Mo} / Nm', yo: 44, series: [{ pts: [...fw, [nmax, 0]], fill: C.wash }, { pts: A, fill: C.fill }, ...(s.dauer ? [{ pts: d.slice(1), fill: C.fill2 }] : []),
         ...(s.nat ? [{ f: (x) => (M.Umax - (M.c * x) / U2n) * M.c / M.R, c: C.N, dash: [7, 5], w: 2 }] : []), { pts: p, c: C.ink, w: 2.6 }, { pts: [[nOF, Mmax], [n0, 0]], c: C.ink, w: 2.6 }, { pts: fw, c: C.V, w: 2.6, dash: [8, 5] },
         { f: (x) => Math.min(s.lim ? c * M.Imax : 99, ((s.U - (c * x) / U2n) * c) / M.R), n: 400, c: C.red, w: 2.2 }], hl: s.ML ? [[s.ML, C.green, [5, 4]]] : [], pts: [...(s.dauer ? [[nn, M.Mn, C.ink, 6]] : []), [no, Mo, C.red, 8]] });
       g.text('①', q.X(900), q.Y(Mmax), { al: 'c', size: 18, bg: C.fill }); g.text('②', q.X((nOF + n0) / 2 + 60), q.Y(Mmax / 2) - 6, { al: 'c', size: 18, bg: true }); if (s.dauer) { g.text('③', q.X(500), q.Y(D(500)), { al: 'c', size: 18, bg: C.fill2 }); g.text('Dauerbetriebsbereich', q.X(1150), q.Y(0.28), { al: 'c', size: 14 }); }
       g.text('Arbeitsbereich', q.X(950), q.Y(1.0), { al: 'c', size: 15 }); g.text('Feldschwächbereich', q.X(4650), q.Y(0.26), { al: 'c', size: 14 }); if (s.ML) g.m('M_{L}', px + pw - 6, q.Y(s.ML) + 14, { al: 'r', c: C.green, size: 18 }); if (s.nat) g.text('M_{St} = 3,27 Nm', q.X(110) + 8, q.Y(3.27) - 4, { size: 14, c: C.N });
       g.text('n_{0} = 3438 min^{−1}', q.X(n0) + 8, q.Y(0) - 11, { size: 13, c: C.ink2 });
-      g.lines(['① Stromgrenze', '② Spannungsgrenze', '③ Dauerbetrieb (qualitativ)'], 470 - 116, 92, { size: 14, c: C.ink2 }); g.line(355, 163, 380, 163, { c: C.red, w: 2.4 }); g.text('Aktuelle Kennlinie (u_{A}, Φ_{E})', 386, 163, { size: 13, c: C.ink2 });
-      // Ersatzschaltbild
-      const X = 650, X2 = 850, y0 = 70, y1 = 390; g.line(X, y0, X2, y0); g.line(X, y1, X2, y1); g.line(X, y0, X, y1); g.line(X2, y0, X2, y1); g.circ(X, 230, 24, { fill: C.bg, w: 2 }); g.arrow(X + 38, 200, X + 38, 262, { w: 2 }); g.m('u_{A}', X + 46, 232);
-      g.rect(X2 - 10, 100, 20, 56, { fill: C.ink }); g.m('L_{A}', X2 - 20, 128, { al: 'r' }); g.rect(X2 - 10, 182, 20, 56, { fill: C.bg, w: 2 }); g.m('R_{A}', X2 - 20, 210, { al: 'r' }); g.circ(X2, 312, 42, { fill: C.bg, w: 2 }); g.at(X2, 312, s.ph, () => { g.rect(-6, -34, 12, 68, { fill: C.V, r: 3 }); }); g.circ(X2, 312, 9, { fill: C.ink });
-      g.m('u_{i}', X2 - 74, 314, { al: 'r' }); g.arrow(X2 - 62, 282, X2 - 62, 344, { w: 2 }); g.arrow(X + 70, y0, X + 106, y0, { w: 2, s: 14 }); g.m('i_{A}', X + 88, y0 - 20, { al: 'c' });
-      const f = s.phi / 100; g.rect(X2 + 54, 272, 26, 80, { fill: C.N, w: 1 }); g.text('N', X2 + 67, 312, { al: 'c', c: '#fff', b: 1 }); for (let k = -1; k < 2; k++) g.arrow(X2 + 53, 312 + k * 20, X2 + 44, 312 + k * 20, { c: C.N, w: 0.6 + 2.4 * f, s: 8 }); g.m('Φ_{E}', X2 + 67, 370, { al: 'c', c: C.N });
-      g.m(`u_{i} = ${n(c * s.w, 0)} V     i_{A} = ${n(s.i, 2)} A`, 750, 432, { al: 'c', size: 19 }); const grenz = s.lim && s.i >= M.Imax - 0.01; g.text(grenz ? 'Strombegrenzung aktiv' : s.phi < 99 ? 'Betrieb mit Feldschwächung' : Math.abs(s.w) < 0.1 ? 'Stillstand' : 'Betrieb ohne Feldschwächung', 750, 470, { al: 'c', size: 16, b: 1, c: grenz ? C.red : C.ink2 });
+      g.lines(['① Stromgrenze', '② Spannungsgrenze', '③ Dauerbetrieb (qualitativ)'], 330, 92, { size: 14, c: C.ink2 }); g.line(331, 163, 356, 163, { c: C.red, w: 2.4 }); g.text('Aktuelle Kennlinie (u_{A}, Φ_{E})', 362, 163, { size: 13, c: C.ink2 });
+      // Ersatzschaltbild mit Mechanik wie in der Vorlesung: Ankerkreis, Motor, Welle, Trägheit
+      const xk = 594, xn = 708, y0 = 84, yo = 226, yu = 298, ya = 262, w2 = { w: 2 }, kl = (x, y) => g.circ(x, y, 4.5, { fill: C.bg, w: 1.8 });
+      const bogen = (x, a, b, rad, von, bis, o) => { const P = (q) => [x + a * Math.cos(q * RAD), ya + b * Math.sin(q * RAD)], N = 24, d = bis - von; if (Math.abs(d) < 14) return; const p = []; for (let k = 0; k <= N; k++) p.push(P(von + (d * k) / N)); const z = p[N], v = P(bis - Math.sign(d) * 13); g.poly(p.slice(0, N - 1), o); g.head(...z, Math.atan2(z[1] - v[1], z[0] - v[0]), rad, o.c); };
+      const zyl = (x, L, a, b, o, vorn) => { const X = g.x; X.beginPath(); X.moveTo(x, ya - b); X.lineTo(x + L, ya - b); X.ellipse(x + L, ya, a, b, 0, -Math.PI / 2, Math.PI / 2); X.lineTo(x, ya + b); X.ellipse(x, ya, a, b, 0, Math.PI / 2, 1.5 * Math.PI); g.end({ fill: o, w: 1.6 }); if (vorn) g.ell(x, ya, a, b, 0, { fill: vorn, w: 1.6 }); };
+      g.line(xk, y0, xn, y0, w2); g.line(xn, y0, xn, yo, w2); g.line(xn, yo, 752, yo, w2); g.line(xk, yu, 752, yu, w2); [[xk, y0], [xk, yu], [xn, yo], [xn, yu]].forEach((p) => kl(...p));
+      g.rect(646, y0 - 9, 44, 18, { fill: C.bg, w: 2 }); g.m('R_{A}', 668, y0 - 26, { al: 'c' }); g.rect(xn - 9, 118, 18, 48, { fill: C.ink }); g.m('L_{A}', xn + 18, 142); g.arrow(604, y0 - 14, 636, y0 - 14, { w: 2, s: 12 }); g.m('i_{A}', 620, y0 - 34, { al: 'c' });
+      g.arrow(xk, y0 + 14, xk, yu - 14, { w: 2 }); g.m('u_{A}', xk + 10, 186); g.arrow(xn, yo + 10, xn, yu - 9, { w: 2, s: 12 }); g.m('u_{i}', xn - 11, ya, { al: 'r' });
+      // Mechanik: Marken auf Welle und Trägheit zeigen die Drehung, die Bögen wachsen mit M und ω
+      const mk = (x, L, a, b, o) => { for (let k = 0; k < 2; k++) { const q = (s.ph + k * 180) * RAD; if (Math.cos(q) > 0.05) { const x1 = x + a * Math.cos(q), y1 = ya + b * Math.sin(q); g.line(x1, y1, x1 + L, y1, o); } } };
+      zyl(882, 32, 11, 50, C.fill, C.fill); { const q = s.ph * RAD, d = [10 * Math.cos(q), 47 * Math.sin(q)]; g.line(882 - d[0], ya - d[1], 882 + d[0], ya + d[1], { c: C.V, w: 4 }); } mk(882, 32, 11, 50, { c: C.V, w: 4 }); zyl(815, 67, 3.5, 13, C.line2); mk(815, 67, 3.5, 13, { c: C.V, w: 2.5 }); zyl(752, 70, 13, 54, C.fill2, C.fill); g.m('J_{T}', 911, ya, { al: 'c', frei: true });
+      const Mw = s.w ? s.ML : Math.min(s.ML, Math.abs(Mo)), sp = (x, m) => (x ? 26 + 44 * clamp(Math.abs(x) / m, 0, 1) : 0), sm = sp(Math.abs(Mo) > 0.004 ? Mo : 0, Mmax) * (sgn(Mo) || 1), so = sp(s.w, nOF / U2n), sl = sp(Mw, Mmax);
+      bogen(845, 14, 44, 13, -sm, sm, { c: C.red, w: 2.6 }); g.m('M_{Mo}', 853, 196, { al: 'c', c: C.red });
+      bogen(921, 14, 62, 13, -so, so, { c: C.N, w: 2.6 }); g.m('ω_{Mo}', 926, 342, { al: 'c', c: C.N });
+      bogen(938, 14, 50, 13, sl, -sl, { c: C.green, w: 2.6 }); if (s.ML) g.m('M_{L}', 940, 190, { al: 'c', c: C.green });
+      // Fremderregung
+      const f = s.phi / 100; g.rect(760, 146, 56, 24, { fill: C.N, w: 1 }); g.text('N', 788, 158, { al: 'c', c: '#fff', b: 1 }); for (let k = -1; k < 2; k++) g.arrow(788 + k * 19, 172, 788 + k * 19, 200, { c: C.N, w: 0.8 + 2.2 * f, s: 9 }); g.m('Φ_{E}', 788, 128, { al: 'c', c: C.N });
+      g.m(`u_{i} = ${n(c * s.w, 0)} V     i_{A} = ${n(s.i, 2)} A`, 765, 410, { al: 'c', size: 19 }); const grenz = s.lim && s.i >= M.Imax - 0.01; g.text(grenz ? 'Strombegrenzung aktiv' : s.phi < 99 ? 'Betrieb mit Feldschwächung' : Math.abs(s.w) < 0.1 ? 'Stillstand' : 'Betrieb ohne Feldschwächung', 765, 446, { al: 'c', size: 16, b: 1, c: grenz ? C.red : C.ink2 });
     },
     info(s) { const c = (M.c * s.phi) / 100, Mo = c * s.i; return [['Drehzahl $n_{Mo}$', n(s.w * U2n, 0), 'min⁻¹'], ['Motordrehmoment $M_{Mo}$', n(Mo, 2), 'Nm'], ['Ankerstrom $i_A$', n(s.i, 2), 'A'], ['Induzierte Spannung $u_i$', n(c * s.w, 1), 'V'], ['Mech. Leistung', n(Mo * s.w, 0), 'W'], ['Verlustleistung $R_A i_A^2$', n(M.R * s.i ** 2, 0), 'W'], ['Leerlaufdrehzahl bei $u_A$', n(nU(0, s.U, c), 0), 'min⁻¹']]; },
     plots: [
@@ -102,8 +118,8 @@
       { h: 'Strom und Drehmoment', cfg: (s, C) => EA.tp(s, 6, [0, s.lim ? 3 : 7], [['i', C.V, 'i_{A} / A'], ['M', C.red, 'M_{Mo} / Nm']]) },
       { h: 'Grenzkennlinien', cfg: (s, C) => { const u = (x) => (x < nOF ? (M.R * M.Imax + (M.c * x) / U2n) / M.Umax : 1), m = (x) => (x < nOF ? 1 : nOF / x); return { xr: [0, 5000], yr: [0, 1.15], xl: 'n_{Mo} / min^{−1}', yl: 'normiert', bands: [[nOF, 5000]], series: [{ f: u, c: C.ink, l: 'U_{A}' }, { f: m, c: C.N, l: 'M_{max}', dash: [6, 4] }, { f: (x) => (x * m(x)) / nOF, c: C.V, l: 'P_{Mo}', dash: [6, 4] }], v: [[clamp(s.w * U2n, 0, 5000), C.red]] }; } },
     ],
-    formeln: ['u_A − u_i − i_A R_A − L_A \\frac{\\t{d}i_A}{\\t{d}t} = 0', 'u_i = c_{Mo} · ω_{Mo},   M_{Mo} = c_{Mo} · i_A', 'J_T \\frac{\\t{d}ω_{Mo}}{\\t{d}t} = M_{Mo} − M_L', 'n_{Mo} = \\frac{U_A}{2π c_{Mo}} − \\frac{R_A}{2π c_{Mo}^2} M_{Mo}', 'M_{Mo,max} = \\frac{n_n}{n_{Mo}} M_n   \\t{(Feldschwächung)}', ['Motor aus Übung 1.3: $c_T$ = 0,5 Nm/A, $R_A$ = 27,5 Ω, $U_{A,max}$ = 180 V. Angenommen: $L_A$ = 0,1 H, $J$ = 0,002 kg m².']],
-    merke: ['Die Drehzahl wird über die Ankerspannung gesteuert, das Lastmoment bestimmt den Strom.', 'Weniger Erregerfluss: höhere Leerlaufdrehzahl, aber weniger Drehmoment pro Ampere.', 'Im Feldschwächbereich sinkt das maximale Drehmoment umgekehrt proportional zur Drehzahl.'],
+    formeln: [{ f: 'L_A \\frac{\\t{d}i_A}{\\t{d}t} = u_A − u_i − i_A R_A', zu: statEl }, 'u_i = c_{Mo} · ω_{Mo},   M_{Mo} = c_{Mo} · i_A', { f: 'J_T \\frac{\\t{d}ω_{Mo}}{\\t{d}t} = M_{Mo} − M_L', zu: statMe }, 'n_{Mo} = \\frac{U_A}{2π c_{Mo}} − \\frac{R_A}{2π c_{Mo}^2} M_{Mo}', 'M_{Mo,max} = \\frac{n_n}{n_{Mo}} M_n   \\t{(Feldschwächung)}', ['Motor aus Übung 1.3: $c_T$ = 0,5 Nm/A, $R_A$ = 27,5 Ω, $U_{A,max}$ = 180 V. Angenommen: $L_A$ = 0,1 H, $J$ = 0,002 kg m².'], ['Bei begrenztem Strom senkt der Stromregler die Ankerspannung unter den eingestellten Wert $u_A$. Im Stillstand hält die Last nur mit $M_{Mo}$ dagegen, auch wenn $M_L$ größer eingestellt ist.']],
+    merke: ['Stationär sind beide Ableitungen null: $u_A = u_i + i_A R_A$ und $M_{Mo} = M_L$.', 'Die Drehzahl wird über die Ankerspannung gesteuert, das Lastmoment bestimmt den Strom.', 'Weniger Erregerfluss: höhere Leerlaufdrehzahl, aber weniger Drehmoment pro Ampere.', 'Im Feldschwächbereich sinkt das maximale Drehmoment umgekehrt proportional zur Drehzahl.'],
   });
 
   /* ---------------- Vier-Quadranten-Steller ---------------- */

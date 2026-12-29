@@ -128,10 +128,12 @@
   /* ---------------- Zahnradgetriebe & Gewindeantrieb ---------------- */
   const iG = (s) => s.z2 / s.z1;
   const JSp = 0.0204e-3, JMo = 4.51e-3; // kg m² (Übung 1.2)
+  const vSoll = (s) => (s.vorg === 'n' ? (s.h * s.nM) / 1000 / s.iS : s.v); // Tischgeschwindigkeit in m/min
+  const HUB = 0.42; // Verfahrweg in m
   const lin = (s) => {
     const h = s.h / 1000, eta = s.etaS / 100, i = s.iS, k = h / (2 * Math.PI) / i; // Weg je rad Motorwinkel
     const JM = (k * k * s.m) / eta, ML = (k * s.FL) / eta, al = s.a / k;
-    return { k, JM, ML, al, nMo: (s.v / h) * i, MMo: (JMo + JSp / i / i + JM) * al + ML, vm: s.v / 60 };
+    const v = vSoll(s); return { k, JM, ML, al, v, nMo: s.vorg === 'n' ? s.nM : (v / h) * i, MMo: (JMo + JSp / i / i + JM) * al + ML, vm: v / 60, kurz: (v / 60) ** 2 / Math.max(s.a, 0.5) > HUB };
   };
   function zahnrad(g, x, y, z, m, a0, col) { // a0: Drehwinkel (rad), Zahn zeigt bei 0 nach rechts
     const r = (m * z) / 2, ra = r + m, rf = r - 1.2 * m, p = (2 * Math.PI) / z, pts = [];
@@ -143,13 +145,13 @@
     ctl: [
       { h: 'Umformer', it: [{ ty: 'seg', k: 'view', v: 'zahn', o: [['zahn', 'Zahnradgetriebe'], ['gew', 'Gewindeantrieb']] }] },
       { h: 'Getriebe', vis: is('zahn'), it: [{ ty: 'range', k: 'z1', v: 16, l: 'Zähnezahl Antrieb $z_1$', min: 10, max: 40, st: 1 }, { ty: 'range', k: 'z2', v: 40, l: 'Zähnezahl Abtrieb $z_2$', min: 10, max: 60, st: 1 }, { ty: 'range', k: 'n1', v: 3000, l: 'Motordrehzahl $n_1$', min: 0, max: 3000, st: 50, u: 'min⁻¹' }, { ty: 'range', k: 'M1', v: 20, l: 'Motordrehmoment $M_1$', min: 0, max: 100, st: 1, u: 'Nm' }, { ty: 'range', k: 'eta', v: 100, l: 'Wirkungsgrad $η_G$', min: 80, max: 100, st: 1, u: '%' }, { ty: 'btns', o: [['Beispiel $i_G$ = 5', (s) => Object.assign(s, { z1: 12, z2: 60, n1: 3000, M1: 20, eta: 100 })]] }, { ty: 'hint', t: 'Die Drehung ist stark verlangsamt dargestellt.' }] },
-      { h: 'Gewindeantrieb', vis: is('gew'), it: [{ ty: 'range', k: 'h', v: 10, l: 'Spindelsteigung $h_{Sp}$', min: 5, max: 40, st: 1, u: 'mm' }, { ty: 'range', k: 'v', v: 50, l: 'Geschwindigkeit $v_M$', min: 5, max: 100, st: 5, u: 'm/min' }, { ty: 'range', k: 'a', v: 8, l: 'Beschleunigung $a_M$', min: 0, max: 15, st: 0.5, d: 1, u: 'm/s²' }, { ty: 'range', k: 'm', v: 800, l: 'Masse $m_M$', min: 50, max: 1000, st: 50, u: 'kg' }, { ty: 'range', k: 'FL', v: 300, l: 'Lastkraft $F_L$', min: 0, max: 5000, st: 100, u: 'N' }, { ty: 'range', k: 'iS', v: 1, l: 'Getriebeübersetzung $i_G$', min: 1, max: 5, st: 0.5, d: 1 }, { ty: 'range', k: 'etaS', v: 87, l: 'Wirkungsgrad $η_{Sp}$', min: 30, max: 98, st: 1, u: '%' }, { ty: 'hint', t: 'Startwerte aus Übung 1.2 (Werkzeugmaschine, 800 kg).' }] },
+      { h: 'Gewindeantrieb', vis: is('gew'), it: [{ ty: 'range', k: 'h', v: 10, l: 'Spindelsteigung $h_{Sp}$', min: 5, max: 40, st: 1, u: 'mm' }, { ty: 'seg', k: 'vorg', v: 'v', l: 'Vorgabe', o: [['v', 'Geschwindigkeit $v_M$'], ['n', 'Motordrehzahl $n_{Mo}$']], on: (s, w) => { if (w === 'n') s.nM = clamp(Math.round((s.v * 1000 * s.iS) / s.h / 50) * 50, 0, 6000); else s.v = clamp(Math.round((s.h * s.nM) / 1000 / s.iS), 1, 100); } }, { ty: 'range', k: 'v', v: 50, l: 'Geschwindigkeit $v_M$', min: 1, max: 100, st: 1, u: 'm/min', vis: (s) => s.vorg === 'v' }, { ty: 'range', k: 'nM', v: 5000, l: 'Motordrehzahl $n_{Mo}$', min: 0, max: 6000, st: 50, u: 'min⁻¹', vis: (s) => s.vorg === 'n' }, { ty: 'hint', t: (s) => { const p = lin(s); return (s.vorg === 'n' ? `Es stellt sich $v_M$ = ${n(p.v, 1)} m/min ein.` : `Nötige Motordrehzahl: $n_{Mo}$ = ${n(p.nMo, 0)} min⁻¹.`) + (p.kurz ? ' Bei dieser Beschleunigung reicht der Verfahrweg im Bild nicht, um die Geschwindigkeit zu erreichen.' : ''); } }, { ty: 'range', k: 'a', v: 8, l: 'Beschleunigung $a_M$', min: 0, max: 15, st: 0.5, d: 1, u: 'm/s²' }, { ty: 'range', k: 'm', v: 800, l: 'Masse $m_M$', min: 50, max: 1000, st: 50, u: 'kg' }, { ty: 'range', k: 'FL', v: 300, l: 'Lastkraft $F_L$', min: 0, max: 5000, st: 100, u: 'N' }, { ty: 'range', k: 'iS', v: 1, l: 'Getriebeübersetzung $i_G$', min: 1, max: 5, st: 0.5, d: 1 }, { ty: 'range', k: 'etaS', v: 87, l: 'Wirkungsgrad $η_{Sp}$', min: 30, max: 98, st: 1, u: '%' }, { ty: 'hint', t: 'Startwerte aus Übung 1.2 (Werkzeugmaschine, 800 kg).' }] },
     ],
     init(s) { s.w1 = 0; s.x = 0; s.vx = 0; s.dir = 1; s.psi = 0; },
     step(s, dt) {
       if (s.view === 'zahn') s.w1 += (s.n1 / 3000) * 1.8 * dt;
       else { // Trapezprofil, stark verlangsamt: Zeitlupe 1:6
-        const p = lin(s), T = dt / 6, L = 0.42, br = (s.vx * s.vx) / (2 * Math.max(s.a, 0.5)); if (s.dir * s.vx >= 0 && s.dir * (s.dir * L / 2 - s.x) <= br) s.dir *= -1;
+        const p = lin(s), T = dt / 6, L = HUB, br = (s.vx * s.vx) / (2 * Math.max(s.a, 0.5)); if (s.dir * s.vx >= 0 && s.dir * (s.dir * L / 2 - s.x) <= br) s.dir *= -1;
         s.vx = clamp(s.vx + s.dir * Math.max(s.a, 0.5) * T, -p.vm, p.vm); s.x = clamp(s.x + s.vx * T, -0.25, 0.25); EA.rec(s, { v: s.vx * 60, x: s.x * 1000 }, 10);
       }
     },
@@ -167,6 +169,7 @@
       g.rect(250, 380, 650, 70, { fill: C.fill2, w: 1.6 }); g.text('Maschinenbett', 575, 416, { al: 'c', size: 16 });
       [290, 860].forEach((q) => g.hatch(q - 14, 205, 28, 175, { d: 7 })); g.rect(304, y - 13, 542, 26, { fill: C.fill, w: 1.4 });
       g.clip(304, y - 13, 542, 26, () => { for (let q = 304 - pit * 2 + mod(s.x * 900, pit); q < 860; q += pit) g.line(q, y + 13, q + pit * 0.5, y - 13, { w: 2.4, c: C.ink2 }); });
+      g.text('Gewindespindel', 440, y + 32, { al: 'c', size: 14, c: C.ink2 }); g.m('h_{Sp}', 330 + pit / 2, y + 34, { al: 'c', size: 17 }); g.arrow(330, y + 20, 330 + pit, y + 20, { w: 1.3, both: true, s: 5 });
       g.rect(X - 95, 330, 190, 50, { fill: C.fill, w: 1.4 }); g.rect(X - 115, 150, 230, 66, { fill: C.N, w: 1.6, r: 4 }); g.text('Maschinentisch', X, 172, { al: 'c', c: '#fff', size: 16, b: 1 }); g.m('m_{M}', X, 197, { al: 'c', c: '#fff' });
       g.rect(X - 95, 216, 20, 114, { fill: C.N, w: 1.4 }); g.rect(X + 75, 216, 20, 114, { fill: C.N, w: 1.4 }); g.rect(X - 42, y - 32, 84, 64, { fill: C.V, w: 1.6, r: 3 }); g.rect(X - 14, 216, 28, 8, { fill: C.V }); g.text('Mutter', X, y, { al: 'c', size: 14, b: 1, c: '#1a1a1a' });
       const gy = s.iS > 1 ? 74 : 0; g.rect(40, y - 45 + gy, 120, 90, { fill: C.V, w: 1.8, r: 4 }); g.text('Motor', 100, y + gy - 8, { al: 'c', b: 1, c: '#1a1a1a' }); g.m('J_{Mo}', 100, y + gy + 16, { al: 'c', c: '#1a1a1a' });
@@ -174,15 +177,14 @@
       const a = mod((ph * s.iS) / RAD, 360); g.circ(100, y + gy + 82, 24, { fill: C.bg, w: 1.6 }); const q = g.pol(100, y + gy + 82, 22, a); g.line(100, y + gy + 82, q[0], q[1], { w: 3, c: C.V }); g.m('φ_{Mo}', 140, y + gy + 84);
       if (Math.abs(s.vx) > 0.01) { const L = (s.vx / Math.max(p.vm, 0.01)) * 95; g.arrow(X, 118, X + L, 118, { c: C.green, w: 4 }); g.m('v_{M}', X - EA.sgn(L) * 24, 118, { c: C.green, al: 'c', size: 20 }); }
       if (s.FL > 0) { const L = 30 + s.FL / 60, d = s.vx < 0 ? -1 : 1; g.arrow(X + d * (118 + L), 184, X + d * 118, 184, { c: C.red, w: 4 }); g.m('F_{L}', X + d * (118 + L / 2), 162, { al: 'c', c: C.red, size: 20 }); }
-      g.text('Gewindespindel', 440, y + 32, { al: 'c', size: 14, c: C.ink2 }); g.m('h_{Sp}', 330 + pit / 2, y + 34, { al: 'c', size: 17 }); g.arrow(330, y + 20, 330 + pit, y + 20, { w: 1.3, both: true, s: 5 });
-      g.m(`v_{M} = h_{Sp} · n_{Sp}`, 575, 42, { al: 'c', size: 24 }); g.text('Zeitlupe 1 : 6', 900, 500, { al: 'r', size: 14, c: C.muted });
+      g.m(s.vorg === 'n' ? `v_{M} = h_{Sp} · n_{Mo} / i_{G} = ${n(p.v, 1)} m/min` : `n_{Mo} = i_{G} · v_{M} / h_{Sp} = ${n(p.nMo, 0)} min^{−1}`, 575, 42, { al: 'c', size: 24 }); g.text('Zeitlupe 1 : 6', 900, 500, { al: 'r', size: 14, c: C.muted });
     },
     info(s) {
       if (s.view === 'zahn') { const i = iG(s); return [['Übersetzung $i_G$', n(i, 2)], ['Abtriebsdrehzahl $n_2$', n(s.n1 / i, 0), 'min⁻¹'], ['Abtriebsdrehmoment $M_2$', n((s.M1 * i * s.eta) / 100, 1), 'Nm'], ['Leistung Antrieb $P_1$', n((s.M1 * s.n1 * 2 * Math.PI) / 60000, 2), 'kW'], ['Leistung Abtrieb $P_2$', n((s.M1 * s.n1 * 2 * Math.PI * s.eta) / 6e6, 2), 'kW']]; }
-      const p = lin(s); return [['Motordrehzahl $n_{Mo}$', n(p.nMo, 0), 'min⁻¹'], ['Lastdrehmoment $M_L$', n(p.ML, 2), 'Nm'], ['Äquiv. Trägheitsmoment $J_M$', n(p.JM * 1e3, 3), '10⁻³ kg m²'], ['Winkelbeschl. $\\t{d}ω/\\t{d}t$', n(p.al, 0), 'rad/s²'], ['Motordrehmoment (Beschleunigen)', n(p.MMo, 2), 'Nm'], ['Motordrehmoment ($v$ = konst.)', n(p.ML, 2), 'Nm']];
+      const p = lin(s); return [['Motordrehzahl $n_{Mo}$', n(p.nMo, 0), 'min⁻¹'], ['Geschwindigkeit $v_M$', n(p.v, 1), 'm/min'], ['Lastdrehmoment $M_L$', n(p.ML, 2), 'Nm'], ['Äquiv. Trägheitsmoment $J_M$', n(p.JM * 1e3, 3), '10⁻³ kg m²'], ['Winkelbeschl. $\\t{d}ω/\\t{d}t$', n(p.al, 0), 'rad/s²'], ['Motordrehmoment (Beschleunigen)', n(p.MMo, 2), 'Nm'], ['Motordrehmoment ($v$ = konst.)', n(p.ML, 2), 'Nm']];
     },
-    plots: [{ h: 'Geschwindigkeit $v_M$', cfg: (s, C) => s.view === 'gew' && EA.tp(s, 10, [-110, 110], [['v', C.green, 'v_{M} / (m/min)']], { xl: 't / s (Zeitlupe)' }) }, { h: 'Äquivalentes Trägheitsmoment über $h_{Sp}$', cfg: (s, C) => { const f = (h) => lin(Object.assign({}, s, { h })).JM * 1e3; return s.view === 'gew' && { xr: [0, 40], yr: [0, f(40) * 1.05], xl: 'h_{Sp} / mm', yl: 'J_{M} / 10^{−3} kg m^{2}', yo: 10, series: [{ f: (h) => f(Math.max(h, 0.01)), c: C.N }], pts: [[s.h, f(s.h)]] }; } }],
-    formeln: ['i_G = \\frac{n_1}{n_2} = \\frac{z_2}{z_1},   M_2 = η_G i_G M_1', 'v_M = h_{Sp} · n_1', 'M_L = \\frac{1}{η_G} \\frac{1}{i_G} \\frac{1}{η_{Sp}} \\frac{h_{Sp}}{2π} F_L', 'J_M = \\frac{1}{η_G η_{Sp}} \\frac{1}{(2π)^2} (\\frac{h_{Sp}}{i_G})^2 m_M', ['Hier: $η_G$ = 1, $J_{Mo}$ = 4,51 · 10⁻³ kg m², $J_{Sp}$ = 0,0204 · 10⁻³ kg m²']],
+    plots: [{ h: 'Geschwindigkeit $v_M$', cfg: (s, C) => { if (s.view !== 'gew') return false; const v = vSoll(s), m = Math.max(110, v * 1.1); return EA.tp(s, 10, [-m, m], [['v', C.green, 'v_{M} / (m/min)']], { xl: 't / s (Zeitlupe)', hl: v ? [[v, C.muted], [-v, C.muted]] : [] }); } }, { h: 'Äquivalentes Trägheitsmoment über $h_{Sp}$', cfg: (s, C) => { const f = (h) => lin(Object.assign({}, s, { h })).JM * 1e3; return s.view === 'gew' && { xr: [0, 40], yr: [0, f(40) * 1.05], xl: 'h_{Sp} / mm', yl: 'J_{M} / 10^{−3} kg m^{2}', yo: 10, series: [{ f: (h) => f(Math.max(h, 0.01)), c: C.N }], pts: [[s.h, f(s.h)]] }; } }],
+    formeln: ['i_G = \\frac{n_1}{n_2} = \\frac{z_2}{z_1},   M_2 = η_G i_G M_1', 'v_M = h_{Sp} · n_{Sp} = h_{Sp} · \\frac{n_{Mo}}{i_G}', 'M_L = \\frac{1}{η_G} \\frac{1}{i_G} \\frac{1}{η_{Sp}} \\frac{h_{Sp}}{2π} F_L', 'J_M = \\frac{1}{η_G η_{Sp}} \\frac{1}{(2π)^2} (\\frac{h_{Sp}}{i_G})^2 m_M', ['Hier: $η_G$ = 1, $J_{Mo}$ = 4,51 · 10⁻³ kg m², $J_{Sp}$ = 0,0204 · 10⁻³ kg m²']],
     merke: ['Ein Getriebe setzt Drehzahl in Drehmoment um. Die Leistung bleibt bis auf Verluste gleich.', 'Das auf den Motor bezogene Trägheitsmoment sinkt mit $i_G^2$ und mit kleinerer Steigung $h_{Sp}$.', 'Miteinander kämmende Räder drehen gegenläufig.'],
   });
 })();

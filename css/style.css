@@ -105,6 +105,9 @@ input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; f
 .stat .v b { font-size: 15.5px; }
 .formel { font-family: var(--math); font-size: 16px; line-height: 1.75; overflow-x: auto; overflow-y: hidden; }
 .formel sub, .formel sup, .k sub, .ctl sub, .merke sub { font-size: 0.72em; line-height: 0; }
+.zusatz { display: inline-block; white-space: nowrap; min-width: 6.4em; visibility: hidden; color: var(--muted); }
+.zusatz.an { visibility: visible; }
+.zusatz.ok { color: var(--good); font-weight: 600; }
 .frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; line-height: 1.25; margin: 0 2px; }
 .frac > span:first-child { border-bottom: 1px solid currentColor; padding: 0 3px 1px; }
 .frac > span:last-child { padding: 1px 3px 0; }

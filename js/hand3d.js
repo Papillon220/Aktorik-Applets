@@ -85,7 +85,7 @@
       }
     }
     // Konturen an Tiefensprüngen
-    const kon = EA.dark() ? 0xff1a2a44 : 0xff24385c; for (let y = 1; y < Hh - 1; y++) for (let x = 1; x < W - 1; x++) { const p = y * W + x, z = zb[p]; if (z > 1e8) continue; const q = Math.max(zb[p - 1], zb[p + 1], zb[p - W], zb[p + W]); if (q - z > 0.7) px[p] = kon; }
+    const kon = g.dunkel ? 0xff1a2a44 : 0xff24385c; for (let y = 1; y < Hh - 1; y++) for (let x = 1; x < W - 1; x++) { const p = y * W + x, z = zb[p]; if (z > 1e8) continue; const q = Math.max(zb[p - 1], zb[p + 1], zb[p - W], zb[p + W]); if (q - z > 0.7) px[p] = kon; }
     ctx.putImageData(img, 0, 0); g.x.imageSmoothingQuality = 'high'; g.x.drawImage(cv, 0, 0, B, T);
     // Pfeilspitzen für die Beschriftung
     return ACH.map((a, q) => { const s = mitHand ? START[q] : O0, l = (mitHand ? LP : LO) + 1.5, w = [0, 1, 2].map((e) => s[e] + a[e] * l - M[e]); return [cx + tr(w, 0) * k, cy - tr(w, 1) * k]; });

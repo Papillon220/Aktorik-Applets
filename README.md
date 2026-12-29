@@ -4,7 +4,7 @@ Interaktive Website zur Vorlesung von Prof. Dr.-Ing. Frank Bender, DHBW Stuttgar
 
 ## Starten
 
-Online: https://papillon220.github.io/AktorikApp/
+Online: https://papillon220.github.io/Aktorik-Applets/
 
 Offline: `index.html` im Browser öffnen. Es ist keine Installation und keine Internetverbindung nötig.
 
@@ -24,7 +24,7 @@ Offline: `index.html` im Browser öffnen. Es ist keine Installation und keine In
 | | Asynchronmotor: Typenschild | `#asynchronmotor` | 2.4 |
 | | Elektromagnetische Direktantriebe | `#direktantriebe` | 2.5 |
 | | Feldorientierte Regelung | `#feldorientierte-regelung` | 3.5 |
-| 3. Fluidtechnik | Hydraulikschaltplan lesen | `#hydraulikschaltplan` | |
+| 3. Fluidtechnik | Hydraulikschaltplan lesen: Vorschubachse, Hubtisch, Fahrantrieb | `#hydraulikschaltplan` | |
 | | Axialkolbeneinheit in Schrägscheibenbauart | `#axialkolbeneinheit` | 4.1 |
 | | Lastabhängige und lastkompensierte Schaltung | `#load-sensing` | |
 | | Ventile: Benennung und Funktion | `#ventile` | |
@@ -49,6 +49,8 @@ Einstellungen lassen sich mitgeben: im Beispiel einstellen und dort **Link kopie
 | R | Zurücksetzen |
 | F | Vollbild |
 
+Die Animationen starten mit Tempo 0,50×. Angegebene Geschwindigkeiten und Zeitlupen-Maßstäbe gelten bei 1,00×. Das Grundtempo steht in `js/core.js` (`EA.TEMPO`).
+
 ## Dateien
 
 | Pfad | Inhalt |
@@ -58,6 +60,7 @@ Einstellungen lassen sich mitgeben: im Beispiel einstellen und dort **Link kopie
 | `js/hand3d.js` | Räumliche Hand für die Rechte-Hand-Regel |
 | `js/main.js` | Reiter, Direktlinks, Übersicht, Folien-Links, Versionsnummer |
 | `js/k1-…` bis `js/k4-…` | Beispiele nach Kapiteln |
+| `js/k3-schaltplaene.js` | Hydraulikschaltplan: Hubtisch und Fahrantrieb |
 | `bildlinks/` | fertige Bilder für die Folien |
 | `tools/bildlinks.mjs` | erzeugt die Bilder neu: `node tools/bildlinks.mjs` |
 
@@ -67,4 +70,4 @@ In einer Kapiteldatei `EA.add({ id, kap, kurz, titel, ctl, init, step, draw, …
 
 ## Annahmen
 
-Werte, die weder Skript noch Übung vorgeben, sind angenommen und im jeweiligen Beispiel genannt. Dazu gehören Ankerinduktivität und Trägheitsmoment des DC-Motors, das Kippmoment des Asynchronmotors, Drücke und Volumenströme der Ventile und die Umwandlungstemperaturen der Formgedächtnislegierung. Der Hydraulikschaltplan ist neu gezeichnet, Aufbau nach H. Bernstein.
+Werte, die weder Skript noch Übung vorgeben, sind angenommen und im jeweiligen Beispiel genannt. Dazu gehören Ankerinduktivität und Trägheitsmoment des DC-Motors, das Kippmoment des Asynchronmotors, Drücke und Volumenströme der Ventile und die Umwandlungstemperaturen der Formgedächtnislegierung. Die Hydraulikschaltpläne sind neu gezeichnet: Vorschubachse nach H. Bernstein, Fahrantrieb nach der Vorlesung, Hubtisch als eigenes Beispiel. Das Schaubild des BLDC-Motors ist im Aufbau an die Animation von Nanotec angelehnt und neu gezeichnet.

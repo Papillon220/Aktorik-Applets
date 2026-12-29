@@ -16,20 +16,29 @@
   });
 
   /* ---------------- Hydraulikschaltplan: Vorschubachse ---------------- */
+  const P = (EA.PLAN = {}); // weitere Pläne in k3-schaltplaene.js
+  const plan = (s) => P[s.plan], teile = (s) => (plan(s) ? plan(s).teil : TEIL), orte = (s) => (plan(s) ? plan(s).nr : NR), vsa = (s) => s.plan === 'vor';
+  const neu = (s) => { s._h = []; s.sel = 0; s.t = 0; s.auto = true; start(s); };
+  const start = (s) => { s.sel = s.sel || 0; s.ph = 0; if (plan(s)) return plan(s).init(s); s.x = 0; s.wt = 0; s.v10 = s.cmd === 'aus' ? 60 : 0; s.v13 = 0; s.v7 = 0; s.st = zust(s); s.p = 30; };
+  const satz = (g, t, max) => { let l = '', y = 66; for (const x of t.split(' ')) { if ((l + x).length > max) { g.text(l, 40, y, { size: 17, c: g.c.ink2 }); y += 24; l = ''; } l += x + ' '; } g.text(l, 40, y, { size: 17, c: g.c.ink2 }); };
   const XS = 80, XE = 130; // Umschaltpunkt Eilgang/Vorschub, Hubende
   const TEIL = [null, ['Tank', 'Versorgung mit Öl', 300, 600], ['Saugfilter', 'Filterung des Öls', 190, 528], ['Pumpe', 'Arbeitsvorschub', 190, 452], ['Pumpe', 'Eilgang', 330, 452], ['Motor', 'Antrieb', 425, 452], ['Druckbegrenzungsventil', 'Begrenzung Druck', 80, 440], ['2/2-Wegeschaltventil, hydraulisch betätigt', 'schaltet Eilgangpumpe drucklos', 490, 350], ['Rückschlagventil', 'verhindert Rückfluss', 260, 290], ['Druckbegrenzungsventil', 'begrenzt den Lastdruck beim Ausfahren', 985, 500], ['5/3-Wegeventil, elektrisch betätigt', 'steuert den Zylinder', 760, 440], ['2-Wege-Stromregelventil', 'reguliert die Zylinder-Ausfahr-Geschwindigkeit', 665, 345], ['Rückschlagventil', 'Umgehung von 11 beim Einfahren', 745, 300], ['2/2-Wegeventil, über Hebel betätigt', 'Umschaltung auf Arbeitsvorschub', 840, 235], ['Zylinder', 'Arbeitsbewegung', 770, 75]];
   const NR = [null, [38, 598], [160, 528], [158, 430], [300, 430], [425, 420], [122, 478], [525, 320], [260, 256], [948, 532], [652, 484], [620, 316], [716, 300], [800, 214], [640, 75]];
   const zust = (s) => { const x = s.x; if (s.cmd === 'aus' && x < XE) return x < XS ? 'eil' : 'vor'; if (s.cmd === 'ein' && x > 0) return 'ein'; return 'halt'; };
   const TXT = { eil: ['Eilgang ausfahren', 'Beide Pumpen 3 und 4 fördern über 10 und 13 in den Zylinder.'], vor: ['Arbeitsvorschub', 'Die Kurvenscheibe schließt 13: Das Öl fließt nur noch über 11. Der Druck steigt, 7 schaltet Pumpe 4 drucklos.'], ein: ['Einfahren', '10 schaltet um. Das Öl aus dem Kolbenraum umgeht 11 über das Rückschlagventil 12.'], halt: ['Halt', 'P ist in 10 gesperrt: Pumpe 3 fördert über 6, Pumpe 4 über 7 in den Tank.'] };
   EA.add({
-    id: 'hydraulikschaltplan', kap: 3, kurz: 'Hydraulikschaltplan', titel: 'Hydraulikschaltplan lesen: Vorschubachse', W: 1100, H: 620, thumb: { werte: { cmd: 'aus' }, t: 1.2 },
+    id: 'hydraulikschaltplan', kap: 3, kurz: 'Hydraulikschaltplan', titel: 'Hydraulikschaltplan lesen', W: 1100, H: 620, thumb: { werte: { cmd: 'aus' }, t: 1.2 },
     ctl: [
-      { h: 'Bedienung', it: [{ ty: 'seg', k: 'cmd', v: 'aus', l: 'Wegeventil 10', o: [['ein', '◂ Einfahren'], ['halt', 'Halt'], ['aus', 'Ausfahren ▸']], on: (s) => { s.auto = false; } }, { ty: 'chk', k: 'auto', v: true, l: 'Automatischer Zyklus' }, { ty: 'hint', t: (s) => { const t = TXT[zust(s)]; return t[0] + ': ' + t[1]; } }] },
+      { h: 'Beispiel', it: [{ ty: 'seg', k: 'plan', v: 'vor', o: [['vor', 'Vorschubachse'], ['hub', 'Hubtisch'], ['fahr', 'Fahrantrieb']], on: neu }] },
+      { h: 'Bedienung', it: [{ ty: 'seg', k: 'cmdH', v: 'heb', l: 'Wegeventil 8', o: [['heb', '▴ Heben'], ['halt', 'Halten'], ['senk', '▾ Senken']], on: (s) => { s.auto = false; }, vis: (s) => s.plan === 'hub' }, { ty: 'range', k: 'FL', v: 25, l: 'Last', min: 5, max: 45, st: 5, u: 'kN', vis: (s) => s.plan === 'hub' },
+        { ty: 'seg', k: 'cmdF', v: 1, l: 'Fahrtrichtung', o: [[-1, '◂ Rückwärts'], [0, 'Neutral'], [1, 'Vorwärts ▸']], on: (s) => { s.auto = false; }, vis: (s) => s.plan === 'fahr' }, { ty: 'range', k: 'al', v: 70, l: 'Schwenkwinkel Pumpe 1', min: 10, max: 100, st: 5, u: '%', vis: (s) => s.plan === 'fahr' }, { ty: 'range', k: 'be', v: 100, l: 'Schwenkwinkel Motor 2', min: 40, max: 100, st: 5, u: '%', vis: (s) => s.plan === 'fahr' }, { ty: 'range', k: 'last', v: 60, l: 'Last (negativ: Bergabfahrt)', min: -60, max: 100, st: 10, u: '%', vis: (s) => s.plan === 'fahr' },
+        { ty: 'seg', k: 'cmd', v: 'aus', l: 'Wegeventil 10', o: [['ein', '◂ Einfahren'], ['halt', 'Halt'], ['aus', 'Ausfahren ▸']], on: (s) => { s.auto = false; }, vis: vsa }, { ty: 'chk', k: 'auto', v: true, l: 'Automatischer Zyklus' }, { ty: 'hint', t: (s) => { const t = plan(s) ? plan(s).text(s) : TXT[zust(s)]; return t[0] + ': ' + t[1]; } }] },
       { h: 'Darstellung', it: [{ ty: 'chk', k: 'farbe', v: true, l: 'Drücke farbig' }, { ty: 'chk', k: 'num', v: true, l: 'Positionsnummern' }, { ty: 'hint', t: 'Rot: Druckleitung, blau: Rücklauf und Saugleitung, orange gestrichelt: Steuerleitung unter Druck. Bauteil anklicken, um es zu markieren.' }] },
       { h: 'Selbsttest', it: [{ ty: 'chk', k: 'quiz', v: false, l: 'Benennung und Funktion verdecken' }, { ty: 'hint', t: 'Zeile in der Tabelle oder Bauteil im Plan anklicken, um die Lösung zu sehen.' }] },
     ],
-    init(s) { s.x = 0; s.sel = 0; s.ph = 0; s.wt = 0; s.v10 = s.cmd === 'aus' ? 60 : 0; s.v13 = 0; s.v7 = 0; s.st = zust(s); s.p = 30; },
+    init(s) { start(s); },
     step(s, dt) {
+      if (plan(s)) { const a = plan(s).text(s)[0]; s.ph += dt * 60; plan(s).step(s, dt); if (plan(s).text(s)[0] !== a && s.touch) s.touch(); return; }
       const z = zust(s); if (z !== s.st) { s.st = z; s.touch && s.touch(); }
       s.x = clamp(s.x + { eil: 42, vor: 9, ein: -52, halt: 0 }[z] * dt, 0, XE);
       if (s.auto && z === 'halt') { s.wt += dt; if (s.wt > 1.6) { s.wt = 0; s.cmd = s.x > 1 ? 'ein' : 'aus'; s.touch && s.touch(); } } else s.wt = 0;
@@ -37,6 +46,8 @@
       EA.rec(s, { x: (s.x / XE) * 200, p: s.p, p4: z === 'vor' || z === 'halt' ? 2 : s.p }, 14);
     },
     draw(g, s) {
+      if (plan(s)) { const p = plan(s), t = p.text(s), C = g.c; p.draw(g, s); if (s.num) p.nr.forEach((q, k) => k && g.text(k, q[0], q[1], { al: 'c', size: 19, b: 1, c: s.sel === k ? C.red : C.ink, frei: true })); if (s.sel) { const q = p.teil[s.sel]; g.rect(q[2] - q[4], q[3] - q[5], 2 * q[4], 2 * q[5], { c: C.red, w: 3, r: 8, dash: [8, 5] }); }
+        g.text(t[0], 40, 34, { size: 24, b: 1 }); g.text(p.druck(s), 40 + 300, 34, { size: 17, b: 1, c: p.druckF ? C[p.druckF] : s.farbe ? C.press : C.ink }); satz(g, t[1], s.plan === 'fahr' ? 118 : 66); return; }
       const C = g.c, z = zust(s), hd = z === 'vor' || z === 'halt', f = s.farbe, R = f ? C.press : C.ink, B = f ? C.tank : C.ink, K = C.ink, aus = z === 'eil' || z === 'vor';
       const L = (p, c, v = 0, o = {}) => { g.poly(p, Object.assign({ c, w: c === K ? 2 : 3 }, o)); if (v) g.flow(v > 0 ? p : p.slice().reverse(), s.ph * Math.abs(v), { c: C.bg, r: 2, gap: 22 }); }, dot = (x, y, c = K) => g.circ(x, y, 4.5, { fill: c });
       const T = 585; g.poly([[40, T - 16], [40, T], [560, T], [560, T - 16]], { w: 3 });
@@ -67,14 +78,14 @@
       const xk = 678 + s.x; g.rect(660, 40, 240, 70, { fill: C.bg }); if (f) { g.rect(660, 40, xk - 660, 70, { fill: aus ? '#e8555533' : z === 'ein' ? '#2a78d633' : C.fill }); g.rect(xk + 24, 40, 876 - s.x, 70, { fill: C.bg }); g.rect(xk + 24, 40, 900 - xk - 24, 70, { fill: aus ? '#2a78d633' : z === 'ein' ? '#e8555533' : C.fill }); } g.rect(660, 40, 240, 70, { c: K, w: 2.8 }); g.rect(xk + 24, 63, xr - xk - 24, 24, { fill: C.bg, w: 2 }); g.hatch(xk, 40, 24, 70, { d: 7, b: K, w: 2, c: K });
       if (z !== 'halt') { g.arrow(z === 'ein' ? xr + 5 : xr - 55, 26, z === 'ein' ? xr - 55 : xr + (z === 'eil' ? 5 : -25), 26, { c: C.green, w: 4 }); }
       if (s.num) NR.forEach((p, k) => k && g.text(k, p[0], p[1], { al: 'c', size: 19, b: 1, c: s.sel === k ? C.red : C.ink, bg: true })); if (s.sel) { const t = TEIL[s.sel], sz = { 1: [265, 26], 5: [30, 30], 7: [66, 34], 10: [130, 42], 13: [34, 62], 14: [136, 48] }[s.sel] || [36, 36]; g.rect(t[2] - sz[0], (s.sel === 1 ? 577 : t[3]) - sz[1] / (s.sel === 1 ? 1.6 : 1), 2 * sz[0], (s.sel === 1 ? 1.25 : 2) * sz[1], { c: C.red, w: 3, r: 8, dash: [8, 5] }); if (s.sel === 2) g.rect(294, 492, 72, 72, { c: C.red, w: 3, r: 8, dash: [8, 5] }); }
-      const t = TXT[z]; g.text(t[0], 40, 34, { size: 24, b: 1 }); const w = t[1].split(' '); let l = '', y = 66; for (const x of w) { if ((l + x).length > 58) { g.text(l, 40, y, { size: 17, c: C.ink2 }); y += 24; l = ''; } l += x + ' '; } g.text(l, 40, y, { size: 17, c: C.ink2 }); g.text(`Systemdruck ${n(s.p, 0)} bar`, 40, 160, { size: 17, c: f ? C.press : C.ink, b: 1 });
+      const t = TXT[z]; g.text(t[0], 40, 34, { size: 24, b: 1 }); satz(g, t[1], 58); g.text(`Systemdruck ${n(s.p, 0)} bar`, 40, 160, { size: 17, c: f ? C.press : C.ink, b: 1 });
     },
-    over(s, x, y) { return TEIL.some((t, k) => k && (Math.hypot(x - t[2], y - t[3]) < 34 || Math.hypot(x - NR[k][0], y - NR[k][1]) < 18)); },
-    hit(s, x, y, t) { if (t !== 'down') return; let b = 0, d = 60; TEIL.forEach((q, k) => { if (!k) return; const e = Math.min(Math.hypot(x - q[2], y - q[3]), Math.hypot(x - NR[k][0], y - NR[k][1])); if (e < d) { d = e; b = k; } }); s.sel = b === s.sel ? 0 : b; },
-    tabelle: (s) => `<h3>Bauteile</h3><table class="tbl"><tr><th>Nr.</th><th>Benennung</th><th>Funktion</th></tr>${TEIL.map((t, k) => (k ? `<tr data-pick="${k}" class="${s.sel === k ? 'on' : ''}"><td>${k}</td><td>${s.quiz && s.sel !== k ? '…' : t[0]}</td><td>${s.quiz && s.sel !== k ? '…' : t[1]}</td></tr>` : '')).join('')}</table>`,
+    over(s, x, y) { return teile(s).some((t, k) => k && (Math.hypot(x - t[2], y - t[3]) < 34 || Math.hypot(x - orte(s)[k][0], y - orte(s)[k][1]) < 18)); },
+    hit(s, x, y, t) { if (t !== 'down') return; let b = 0, d = 60; teile(s).forEach((q, k) => { if (!k) return; const N = orte(s)[k], e = Math.min(Math.hypot(x - q[2], y - q[3]), Math.hypot(x - N[0], y - N[1])); if (e < d) { d = e; b = k; } }); s.sel = b === s.sel ? 0 : b; },
+    tabelle: (s) => `<h3>Bauteile</h3><table class="tbl"><tr><th>Nr.</th><th>Benennung</th><th>Funktion</th></tr>${teile(s).map((t, k) => (k ? `<tr data-pick="${k}" class="${s.sel === k ? 'on' : ''}"><td>${k}</td><td>${s.quiz && s.sel !== k ? '…' : t[0]}</td><td>${s.quiz && s.sel !== k ? '…' : t[1]}</td></tr>` : '')).join('')}</table>`,
     pick(s, k) { s.sel = s.sel === +k ? 0 : +k; },
-    plots: [{ h: 'Kolbenweg', cfg: (s, C) => EA.tp(s, 14, [0, 210], [['x', C.green, 'x / mm']]) }, { h: 'Drücke an den Pumpen', cfg: (s, C) => EA.tp(s, 14, [0, 140], [['p', C.press, 'Pumpe 3 / bar'], ['p4', C.V, 'Pumpe 4']]) }],
-    merke: ['Schaltpläne zeigen die Ruhestellung. Hier werden die Ventilkästchen zusätzlich in die aktive Stellung verschoben.', 'Leseweg: Tank → Filter → Pumpe → Druckabsicherung → Wegeventil → Verbraucher → Tank.', 'Druckwerte und Geschwindigkeiten sind Beispielwerte. Aufbau nach H. Bernstein, Elektropneumatische und elektrohydraulische Bauelemente in der Mechatronik.'],
+    plots: [{ h: 'Kolbenweg', cfg: (s, C) => s.plan !== 'fahr' && (plan(s) ? plan(s).plots[0](s, C) : EA.tp(s, 14, [0, 210], [['x', C.green, 'x / mm']])) }, { h: 'Drehzahl Motor 2', cfg: (s, C) => s.plan === 'fahr' && plan(s).plots[0](s, C) }, { h: 'Drücke', cfg: (s, C) => plan(s) ? plan(s).plots[1](s, C) : EA.tp(s, 14, [0, 140], [['p', C.press, 'Pumpe 3 / bar'], ['p4', C.V, 'Pumpe 4']]) }],
+    merke: ['Schaltpläne zeigen die Ruhestellung. Hier werden die Ventilkästchen zusätzlich in die aktive Stellung verschoben.', 'Leseweg: Tank → Filter → Pumpe → Druckabsicherung → Wegeventil → Verbraucher → Tank.', 'Offener Kreis (Vorschubachse, Hubtisch): Das Öl fließt zurück in den Tank. Geschlossener Kreis (Fahrantrieb): Es fließt vom Motor direkt zurück zur Pumpe.', 'Druckwerte und Geschwindigkeiten sind Beispielwerte. Vorschubachse nach H. Bernstein, Elektropneumatische und elektrohydraulische Bauelemente in der Mechatronik.'],
   });
 
   /* ---------------- Axialkolbeneinheit in Schrägscheibenbauart ---------------- */

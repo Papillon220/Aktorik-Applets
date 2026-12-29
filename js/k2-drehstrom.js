@@ -93,49 +93,117 @@
     merke: ['Darstellung: reelle Achse nach oben, imaginäre Achse nach links.', 'Das Vorzeichen des Polradwinkels $ϑ_L$ gibt die Richtung des Wirkleistungsflusses vor, das Vorzeichen von $φ$ die des Blindleistungsflusses.', 'Der Blindleistungsfluss wird über den Erregerstrom gesteuert, der Wirkleistungsfluss über die mechanische Leistung.'],
   });
 
-  /* ---------------- BLDC / EC-Motor ---------------- */
-  const blk = (x) => { const q = mod(x, 360); return q >= 30 && q < 150 ? 1 : q >= 210 && q < 330 ? -1 : 0; };
+  /* ---------------- BLDC / EC-Motor ----------------
+     Spulenpole U1 (0°), V1 (120°), W1 (240°), gegenüber U2, V2, W2; positiver Strom macht den Pol X1 zum Nordpol.
+     p = Kompassrichtung des Rotor-Nordpols. Die Hall-Sensoren sehen den Rotor, ihr Muster bestimmt die Transistoren. */
   const dreieck = (s) => s.art === 'block' && s.schalt === 'D';
-  const kl = (s, p, k) => (s.art === 'sinus' ? sinD(p - s.err - 120 * k) : blk(p - s.err - 120 * k - (dreieck(s) ? 30 : 0))); // Klemmenströme
-  const strang = (s, p, k) => (dreieck(s) ? (kl(s, p, k) - kl(s, p, (k + 1) % 3)) / 3 : kl(s, p, k));
+  const HALL = { 101: [1, -1, 0], 100: [1, 0, -1], 110: [0, 1, -1], '010': [-1, 1, 0], '011': [-1, 0, 1], '001': [0, -1, 1] }; // Muster H1 H2 H3 → Klemmenströme (Rechtslauf)
+  const hOrt = (s, k) => 120 * (k + 1) + (dreieck(s) ? 30 : 0) + s.err; // Einbauort; Signal 1, solange der Nordpol gegenübersteht
+  const hall = (s, p, k) => (s.def !== k + 1 && cosD(p - hOrt(s, k)) > 0 ? 1 : 0);
+  const muster = (s, p) => [0, 1, 2].map((k) => hall(s, p, k));
+  const lauf = (s) => (s.om < 0 ? -1 : 1);
+  const klem = (s, p) => (s.art === 'sinus' ? [0, 1, 2].map((k) => lauf(s) * sinD(p - s.err - 120 * k)) : (HALL[muster(s, p).join('')] || [0, 0, 0]).map((v) => v * lauf(s)));
+  const straenge = (s, p) => { const i = klem(s, p); return dreieck(s) ? i.map((v, k) => (v - i[(k + 1) % 3]) / 3) : i; };
   const fluss = (s, p, k) => (s.art === 'sinus' ? sinD(p - 120 * k) : (mod(p - 120 * k, 360) < 180 ? 1 : -1)); // auf den Strang wirkende Flussdichte
-  const Mk = (s, p, k) => (strang(s, p, k) * fluss(s, p, k)) / 2, Mg = (s, p) => Mk(s, p, 0) + Mk(s, p, 1) + Mk(s, p, 2);
-  const hall = (s, p, k) => (mod(p - s.err - 120 * k - (dreieck(s) ? 30 : 0) - 30, 360) < 180 ? 1 : 0);
+  const Mk = (s, p, k) => (straenge(s, p)[k] * fluss(s, p, k)) / 2, Mg = (s, p) => Mk(s, p, 0) + Mk(s, p, 1) + Mk(s, p, 2);
+  const takt0 = (s) => 30 + (dreieck(s) ? 30 : 0) + s.err; // Rotorwinkel zu Beginn von Takt 0
+  const TS = (i, wie) => i.map((v, k) => (wie * v > 0.02 ? `S_{${NAMEN[k]}}^{${wie > 0 ? '+' : '−'}}` : '')).filter(Boolean).join(', ');
+
+  function bldcMotor(g, s, p, i, iS, H) {
+    const C = g.c, AUS = g.dunkel ? '#b79bff' : '#7440c8', cx = 270, cy = 402, sin = s.art === 'sinus', dr = dreieck(s), col = [C.U, C.V, C.W];
+    const fb = (v) => (Math.abs(v) < 0.03 ? C.muted : v > 0 ? C.red : AUS), gold = C.yel;
+    const bogen = (r, a, b) => { const m = Math.max(2, Math.ceil(Math.abs(b - a) / 5)); return Array.from({ length: m + 1 }, (_, q) => g.pol(cx, cy, r, a + ((b - a) * q) / m)); };
+    const draht = (pf, v) => { const a = Math.abs(v), an = a > 0.03; g.poly(pf, { c: fb(v), w: an ? 1.4 + 1.8 * a : 1.3 }); if (an) g.flow(v > 0 ? pf : pf.slice().reverse(), s.fl * a, { gap: 34, r: 1.4 + 1.3 * a, c: fb(v) }); };
+    const pfeil = (x, y, v) => { if (Math.abs(v) > 0.03) g.arrow(x, y - 8 * sgn(v), x, y + 9 * sgn(v), { c: fb(v), w: 3.5, s: 13 }); };
+    // Gehäuse
+    const e = 206, f = 46; g.poly([[cx - e + f, cy - e], [cx + e - f, cy - e], [cx + e, cy - e + f], [cx + e, cy + e - f], [cx + e - f, cy + e], [cx - e + f, cy + e], [cx - e, cy + e - f], [cx - e, cy - e + f]], { fill: C.fill, c: C.line2, w: 1.6, close: true });
+    // Umrichter mit Logik
+    const yP = 24, yN = 152, yM = 88, xB = [207, 300, 410], xT = [247.2, 340, 450]; g.line(150, yP, 440, yP, { w: 2 }); g.line(150, yN, 440, yN, { w: 2 }); g.text('+', 141, yP, { al: 'c', size: 16 }); g.text('−', 141, yN, { al: 'c', size: 16 }); g.m('U_{DC}', 456, yM - 40, { size: 16, c: C.ink2 });
+    const tr = (x, y, v, c, l) => { const an = v > 0.02, q = an ? c : C.ink; if (an) g.alpha(0.22 * v + 0.08, () => g.circ(x - 5, y, 21, { fill: c })); g.arrow(x - 38, y, x - 14, y, { c: q, w: an ? 2.4 : 1.4, s: 9 }); g.line(x - 13, y - 12, x - 13, y + 12, { c: q, w: 3 }); g.line(x - 13, y - 5, x, y - 16, { c: q, w: 2 }); g.arrow(x - 13, y + 5, x, y + 16, { c: q, w: 2, s: 8 }); g.m(l, x + 7, y, { size: 15, c: q }); };
+    xB.forEach((x, k) => { const v = i[k], o = sin ? 0.5 + 0.5 * v : v > 0 ? 1 : 0, u = sin ? 0.5 - 0.5 * v : v < 0 ? 1 : 0, w = (t) => ({ c: t > 0.02 && !sin ? fb(v) : C.ink, w: t > 0.02 && !sin ? 3 : 1.6 });
+      g.line(x, yP, x, 40, w(o)); g.line(x, 72, x, yM, w(o)); g.line(x, yM, x, 104, w(u)); g.line(x, 136, x, yN, w(u)); tr(x, 56, o, C.red, `S_{${NAMEN[k]}}^{+}`); tr(x, 120, u, AUS, `S_{${NAMEN[k]}}^{−}`); });
+    g.rect(36, 46, 92, 84, { fill: C.bg, w: 1.8, r: 4 }); g.text('Logik +', 82, 78, { al: 'c', size: 15, b: 1 }); g.text('Treiber', 82, 98, { al: 'c', size: 15, b: 1 });
+    g.arrow(128, 88, 152, 88, { w: 1.6, s: 9 }); g.text('6', 140, 76, { al: 'c', size: 12, c: C.ink2 }); g.line(136, 94, 144, 82, { w: 1.2 });
+    // Joch
+    g.circ(cx, cy, 134, { fill: C.fill2, c: C.ink2, w: 1.4 }); g.circ(cx, cy, 115, { fill: C.bg, c: C.ink2, w: 1.4 });
+    // Hall-Leitungen zur Logik: am Polschuh entlang in die Lücke zwischen zwei Spulen, dort hinaus, ohne Kreuzung untereinander
+    [0, 1, 2].forEach((k) => { const aus = [154, 274, 334][k], w = hOrt(s, k) - (k === 2 ? 360 : 0), a = k === 2 ? aus - 360 : aus, x = cx - 190 + 8 * k, c = H[k] ? gold : C.muted, o = { c, w: H[k] ? 2.6 : 1.6, dash: [5, 4] };
+      const innen = bogen(80.5, w, a), rest = k === 0 ? [...bogen(190, a, 270), [x, 130]] : [[x, g.pol(cx, cy, 184, a)[1]], [x, 130]]; g.poly(innen, o); if (k === 0) g.poly([innen[innen.length - 1], ...rest], o); else g.weg([innen[innen.length - 1], g.pol(cx, cy, 184, a), ...rest], 14, o); g.circ(x, 180, 3.6, { fill: H[k] ? gold : C.bg, w: 1.3 }); });
+    g.text('H1–H3', 108, 180, { size: 12, c: C.ink2, frei: true });
+    // Zuleitungen und Verschaltung
+    const st = (k) => 120 * k - 8, en = (k) => 120 * k + 188;
+    [0, 1, 2].forEach((k) => { const rs = 141 + 7 * k; draht([g.pol(cx, cy, 108, 120 * k + 8), ...bogen(rs, 120 * k + 8, 120 * k + 172), g.pol(cx, cy, 108, 120 * k + 172)], iS[k]); });
+    if (dr) [0, 1, 2].forEach((k) => draht([g.pol(cx, cy, 108, en(k)), ...bogen(162, en(k), en(k) - 76)], iS[k]));
+    else { [0, 1, 2].forEach((k) => draht([g.pol(cx, cy, 108, en(k)), g.pol(cx, cy, 162, en(k))], iS[k])); draht(bogen(162, 68, 188), iS[2]); draht(bogen(162, 308, 188), iS[1]); }
+    [0, 1, 2].forEach((k) => draht([g.pol(cx, cy, 162, st(k)), g.pol(cx, cy, 108, st(k))], iS[k]));
+    const vw = Math.asin(70 / 170) / RAD, zu = [[[xT[0], cy - 162.4]], [...bogen(170, vw, 112), g.pol(cx, cy, 162, 112)], [...bogen(180, 90, 232), g.pol(cx, cy, 162, 232)]];
+    zu.forEach((z, k) => { draht([[xB[k], yM], [xT[k], yM], [xT[k], 180], ...z], i[k]); g.circ(xB[k], yM, 3.2, { fill: C.ink }); g.circ(xT[k], 172, 5, { fill: C.bg, w: 1.8 }); g.text(NAMEN[k], xT[k] + 15, 171, { al: 'c', size: 17, b: 1, c: col[k] }); pfeil(xT[k], 210, i[k]); });
+    if (dr) [0, 1, 2].forEach((k) => g.circ(...g.pol(cx, cy, 162, st(k)), 4, { fill: C.ink })); else { g.circ(...g.pol(cx, cy, 162, 188), 4.5, { fill: C.ink }); g.text('Sternpunkt', ...g.pol(cx, cy, 178, 183), { al: 'c', size: 13, c: C.ink2, frei: true }); }
+    // Pole mit Spulen und Polschuhen
+    for (let q = 0; q < 6; q++) {
+      const w = 60 * q, k = [0, 2, 1, 0, 2, 1][q], eins = q % 2 === 0, v = iS[k], N = eins ? v : -v, a = Math.abs(v), an = a > 0.03;
+      g.at(cx, cy, w, () => { g.rect(-13, -117, 26, 44, { fill: C.fill2, c: C.ink2, w: 1.2 }); });
+      g.sector(cx, cy, 70, 79, w - 23, w + 23, { fill: C.fill2, c: C.ink2, w: 1.2 }); if (an) g.alpha(0.25 + 0.75 * a, () => g.sector(cx, cy, 70, 79, w - 23, w + 23, { fill: N > 0 ? C.N : C.S }));
+      g.at(cx, cy, w, () => { g.rect(-20, -112, 40, 30, { fill: C.bg }); for (let j = 0; j < 5; j++) g.line(-20, -110 + j * 6.4, 20, -110 + j * 6.4, { c: fb(v), w: an ? 1.6 + 2.2 * a : 1.6 }); });
+      const t = g.pol(cx, cy, 98, w + 24); g.rect(t[0] - 13, t[1] - 9, 26, 18, { fill: C.bg, c: C.ink, w: 1.2 }); g.text(NAMEN[k] + (eins ? 1 : 2), t[0], t[1], { al: 'c', size: 13, b: 1, c: col[k] });
+    }
+    // Rotor
+    g.circ(cx, cy, 68.5, { fill: C.bg });
+    g.at(cx, cy, p, () => { [[0, C.N], [180, C.S]].forEach(([d, c]) => g.at(0, 0, d, () => { g.x.beginPath(); g.x.moveTo(-23, 0); g.x.lineTo(-23, -40); g.x.lineTo(-36, -46); g.x.arc(0, 0, 65, (-90 - 38) * RAD, (-90 + 38) * RAD); g.x.lineTo(36, -46); g.x.lineTo(23, -40); g.x.lineTo(23, 0); g.x.closePath(); g.end({ fill: c, c: C.ink, w: 1.6 }); })); });
+    [[0, 'N'], [180, 'S']].forEach(([d, t]) => g.text(t, ...g.pol(cx, cy, 47, p + d), { al: 'c', c: '#fff', size: 20, b: 1 }));
+    if (sin) { for (let q = 0; q < 24; q++) g.sector(cx, cy, 27, 34, p + q * 15, p + q * 15 + 7.5, { fill: C.ink }); }
+    g.circ(cx, cy, 27, { fill: C.bg, w: 1.4 }); const M = Mg(s, p); if (Math.abs(M) > 0.05) { const L = clamp(Math.abs(M), 0, 1) * sgn(M); g.carr(cx, cy, 17, -130 * sgn(M), -130 * sgn(M) + 60 * sgn(M) + 200 * L, { c: C.green, w: 3.4, s: 13 }); } g.m('M', cx, cy, { al: 'c', size: 16, c: C.green });
+    // Hall-Sensoren am Luftspalt
+    [0, 1, 2].forEach((k) => { const w = hOrt(s, k), d = s.def === k + 1; g.at(...g.pol(cx, cy, 75, w), w, () => { g.rect(-9, -9, 18, 18, { fill: H[k] ? gold : C.ink2, c: C.bg, w: 3.5 }); g.rect(-8, -8, 16, 16, { fill: H[k] ? gold : C.ink2, c: C.ink, w: 1.5 }); if (d) { g.line(-8, -8, 8, 8, { c: C.red, w: 2.5 }); g.line(-8, 8, 8, -8, { c: C.red, w: 2.5 }); } }); g.text('H' + (k + 1), ...g.pol(cx, cy, 93, w + (dr ? 14 : -18)), { al: 'c', size: 15, b: 1, frei: true }); });
+  }
+
   EA.add({
-    id: 'bldc', kap: 2, kurz: 'BLDC / EC-Motor', titel: 'Bürstenloser Gleichstrommotor (BLDC) und EC-Motor', H: 620, thumb: { werte: { om: 60 }, t: 1 },
+    id: 'bldc', kap: 2, kurz: 'BLDC / EC-Motor', titel: 'Bürstenloser Gleichstrommotor (BLDC) und EC-Motor', H: 620, thumb: { werte: { om: 60 }, t: 0.6 },
     ctl: [
-      { h: 'Ansteuerung', it: [{ ty: 'seg', k: 'art', v: 'block', l: 'Kommutierung', o: [['block', 'Blockförmig'], ['sinus', 'Sinusförmig']] }, { ty: 'seg', k: 'schalt', v: 'Y', l: 'Schaltung der Stränge', o: [['Y', 'Stern'], ['D', 'Dreieck']], vis: (s) => s.art === 'block' }, { ty: 'range', k: 'om', v: 45, l: 'Drehgeschwindigkeit (Zeitlupe)', min: -180, max: 180, st: 5, u: '°/s' }, { ty: 'btns', o: [['◂ 60°', (s) => { s.phi -= 60; s.play = false; }], ['60° ▸', (s) => { s.phi += 60; s.play = false; }]] }, { ty: 'hint', t: 'Negative Drehgeschwindigkeit bei gleichem Stromschema: Das Drehmoment wirkt bremsend.' }] },
-      { h: 'Kommutierungsfehler', it: [{ ty: 'range', k: 'err', v: 0, l: 'Winkelfehler der Positionserfassung', min: -60, max: 60, st: 5, u: '°' }, { ty: 'hint', t: 'Falsch justierte Hall-Sensoren: Das Drehmoment sinkt und schwankt.' }] },
+      { h: 'Ansteuerung', it: [{ ty: 'seg', k: 'art', v: 'block', l: 'Kommutierung', o: [['block', 'Blockförmig'], ['sinus', 'Sinusförmig']] }, { ty: 'seg', k: 'schalt', v: 'Y', l: 'Schaltung der Stränge', o: [['Y', 'Stern'], ['D', 'Dreieck']], vis: (s) => s.art === 'block' }, { ty: 'range', k: 'om', v: 45, l: 'Drehgeschwindigkeit (Zeitlupe)', min: -180, max: 180, st: 5, u: '°/s' }, { ty: 'btns', o: [['◂ Takt', (s) => { s.phi -= 60; s.play = false; }], ['Takt ▸', (s) => { s.phi += 60; s.play = false; }]] }, { ty: 'hint', t: 'Negative Werte: Die Logik vertauscht obere und untere Transistoren, der Motor läuft links herum.' }] },
+      { h: 'Anzeige', it: [{ ty: 'seg', k: 'an', v: 'seq', o: [['seq', 'Kommutierungssequenz'], ['verl', 'Ströme und Momente']] }] },
+      { h: 'Hall-Sensoren', it: [{ ty: 'range', k: 'err', v: 0, l: 'Winkelfehler beim Einbau', min: -60, max: 60, st: 5, u: '°' }, { ty: 'seg', k: 'def', v: 0, l: 'Ausfall (Signal bleibt 0)', o: [[0, 'Keiner'], [1, 'H1'], [2, 'H2'], [3, 'H3']], vis: (s) => s.art === 'block' }, { ty: 'hint', t: 'Signal 1, solange der Nordpol des Rotors gegenübersteht. Im Dreieck sitzen die Sensoren um 30° versetzt.' }] },
     ],
-    init(s) { s.phi = 0; s.fl = 0; },
+    init(s) { s.phi = 60; s.fl = 0; },
     step(s, dt) { s.phi += s.om * dt; s.fl += dt * 60; },
     draw(g, s) {
-      const C = g.c, cx = 235, cy = 218, p = mod(s.phi, 360), rho = p + 90, col = [C.U, C.V, C.W], iS = [0, 1, 2].map((k) => strang(s, p, k)), iK = [0, 1, 2].map((k) => kl(s, p, k)), M = Mg(s, p);
-      stator(g, cx, cy, 208, 134, 163, iS, 14);
-      for (const w of [-60, -30, 0, 30, 60]) { const L = s.art === 'sinus' ? cosD(w) : 1; [0, 180].forEach((o) => { const a = g.pol(cx, cy, o ? 134 : 116, rho + o + w), b = g.pol(cx, cy, o ? 116 : 134, rho + o + w); g.arrow(...a, ...b, { c: C.green, w: 0.8 + 1.6 * L, s: 9 }); }); }
-      g.circ(cx, cy, 115, { fill: C.bg }); g.rotor(cx, cy, 114, rho, { r0: 70, size: 22 }); g.circ(cx, cy, 70, { fill: C.fill, w: 1.6 }); g.circ(cx, cy, 11, { fill: C.ink }); if (Math.abs(M) > 0.05) { g.carr(cx, cy, 44, -60 * sgn(M), -60 * sgn(M) + 130 * clamp(M, -1, 1), { w: 3.4, s: 15, c: C.red }); g.m('M', cx, cy + 28, { al: 'c', c: C.red, size: 20 }); }
-      // Verläufe
-      const spalte = (x, w, titel, f, rows) => { g.text(titel, x, 20, { size: 16, b: 1, c: C.accent }); rows.forEach(([l, k, c, h, y]) => { g.plot({ x, y, w, h, fs: 12, xr: [0, 360], yr: titel[0] === 'S' ? [-1.2, 1.2] : [-0.7, 0.7], yt: [0], xt: y > 230 && y < 300 ? [0, 120, 240, 360] : [], series: [{ f: (v) => f(v, k), n: 360, c, w: 2.4, fill: C.fill }], v: [[p, C.red, 2]] }); g.m(l, x - 12, y + h / 2 - 20, { al: 'r', size: 17, c }); }); };
-      const R3 = (l) => NAMEN.map((N, k) => [l + '_{' + N + '}', k, col[k], 66, 40 + k * 82]);
-      spalte(530, 185, 'Ströme' + (dreieck(s) ? ' (Stränge)' : ''), (v, k) => strang(s, v, k), R3('i')); spalte(772, 175, 'Drehmomente', (v, k) => Mk(s, v, k), R3('M'));
-      g.text('φ_{El} / °', 715, 300, { al: 'r', size: 12, c: C.ink2 }); g.text('φ_{El} / °', 947, 300, { al: 'r', size: 12, c: C.ink2 });
-      g.plot({ x: 772, y: 340, w: 175, h: 90, fs: 12, xr: [0, 360], yr: [-0.2, 1.2], yt: [0, 0.5, 1], xt: [0, 120, 240, 360], xl: 'φ_{El} / °', series: [{ f: (v) => Mg(s, v), n: 360, c: C.red, w: 2.6, fill: C.fill }], v: [[p, C.red, 2]] }); g.m('M_{Mo}', 772, 325, { size: 17, c: C.red });
-      g.text('Hall-Signale', 530, 326, { size: 14, b: 1 }); [0, 1, 2].forEach((k) => { const y = 344 + k * 32; g.plot({ x: 530, y, w: 185, h: 22, fs: 12, xr: [0, 360], yr: [-0.1, 1.15], yt: [], xt: k === 2 ? [0, 120, 240, 360] : [], series: [{ f: (v) => hall(s, v, k), n: 360, c: C.ink2, w: 2 }], v: [[p, C.red, 2]] }); g.text('H' + (k + 1), 520, y + 11, { al: 'r', size: 13 }); });
-      // Umrichter: drei Halbbrücken und Stränge
-      const y0 = 462, y1 = 600, yM = 531, bx = [105, 175, 245], w = { w: 1.8 }; g.line(40, y0, 245, y0, w); g.line(40, y1, 245, y1, w); g.line(40, y0, 40, y1, w); g.circ(40, yM, 17, { fill: C.bg, w: 2 }); g.text('=', 40, yM, { al: 'c', size: 18 }); g.m('U_{DC}', 14, 446, { size: 16 });
-      const sin = s.art === 'sinus', on = (k, o) => (sin ? 0.5 + (o ? 0.5 : -0.5) * iK[k] : (o ? iK[k] > 0 : iK[k] < 0) ? 1 : 0), N = [395, yM];
-      const T = bx.map((x, k) => [[x, 508 + k * 23], [330, 508 + k * 23]]);
-      bx.forEach((x, k) => { const a = iK[k], c = Math.abs(a) > 0.03; g.line(x, y0, x, y1, w); if (!sin && c) g.line(x, a > 0 ? y0 : y1, x, T[k][0][1], { c: C.red, w: 4 }); [[485, 1, '+'], [582, 0, '−']].forEach(([y, o, z]) => { const v = on(k, o); g.rect(x - 11, y - 12, 22, 24, { fill: C.bg, c: v > 0.5 ? C.red : C.ink, w: 1.8 }); if (v > 0.02) g.alpha(v, () => g.rect(x - 8, y - 9, 16, 18, { fill: C.red })); g.m('S_{' + NAMEN[k] + '}^{' + z + '}', x + 15, y + (o ? -8 : 10), { size: 14 }); }); g.line(...T[k][0], ...T[k][1], { c: !sin && c ? C.red : C.ink, w: !sin && c ? 4 : 1.8 }); g.circ(...T[k][0], 4, { fill: C.ink }); });
-      const wick = (a, b, k) => { const v = iS[k], c = Math.abs(v) > 0.03; g.line(...a, ...b, { c: c ? C.red : C.ink, w: c ? 1.5 + 3 * Math.abs(v) : 1.6 }); const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; g.at(mx, my, Math.atan2(b[1] - a[1], b[0] - a[0]) / RAD, () => g.rect(-18, -7, 36, 14, { fill: col[k], c: C.bg, w: 1 })); if (c) g.flow(v > 0 ? [a, b] : [b, a], s.fl * Math.abs(v) * 1.5, { gap: 24, r: 3, c: C.yel }); };
-      if (dreieck(s)) { const e = [[400, 474], [452, 565], [348, 565]]; g.line(...T[0][1], ...e[0]); g.poly([T[1][1], [340, 531], [340, 608], [452, 608], e[1]], { w: 1.6 }); g.line(...T[2][1], ...e[2]); wick(e[0], e[1], 0); wick(e[1], e[2], 1); wick(e[2], e[0], 2); ['U', 'V', 'W'].forEach((t, k) => g.text(t, e[k][0] + [12, 14, -14][k], e[k][1] + [-6, -4, 14][k], { al: 'c', size: 14, b: 1 })); }
-      else { const e = [[395, 468], [456, 588], [336, 588]]; g.poly([T[0][1], [340, 508], [340, 468], e[0]], { w: 1.6 }); g.poly([T[1][1], [352, 531], [352, 606], [456, 606], e[1]], { w: 1.6 }); g.line(...T[2][1], ...e[2]); e.forEach((q, k) => wick(q, N, k)); g.circ(...N, 4.5, { fill: C.ink }); }
-      const ak = NAMEN.filter((_, k) => iK[k] > 0.02), ab = NAMEN.filter((_, k) => iK[k] < -0.02); g.text(sin ? 'Alle drei Halbbrücken takten (PWM)' : `Aktiv: ${ak.map((t) => 'S_{' + t + '}^{+}').join(', ')} und ${ab.map((t) => 'S_{' + t + '}^{−}').join(', ')}`, 530, 500, { size: 17, b: 1 });
-      g.lines(sin ? ['Sinusförmige Ströme und sinusförmige Flussdichte', 'ergeben ein konstantes Drehmoment.'] : dreieck(s) ? ['Der Klemmenstrom teilt sich im Verhältnis 2 : 1', 'auf, alle drei Stränge führen Strom.'] : ['Zwei der drei Stränge führen denselben Strom,', 'die Umschaltung erfolgt alle 60° elektrisch.'], 530, 532, { size: 15, c: C.ink2 });
-      g.text('Hall-Muster  ' + [0, 1, 2].map((k) => hall(s, p, k)).join(' '), 530, 586, { size: 15, c: C.ink2 });
+      const C = g.c, AUS = g.dunkel ? '#b79bff' : '#7440c8', p = mod(s.phi, 360), col = [C.U, C.V, C.W], sin = s.art === 'sinus', i = klem(s, p), iS = straenge(s, p), H = muster(s, p), X = 520, p0 = takt0(s), q0 = mod(p - p0, 360), tk = Math.min(5, Math.floor(q0 / 60));
+      bldcMotor(g, s, p, i, iS, H);
+      // Phasenschema
+      g.rect(X, 14, 424, 184, { fill: C.bg, c: C.line2, w: 1.4, r: 6 }); g.text('Phasenschema: ' + (dreieck(s) ? 'Dreieck' : 'Stern'), X + 14, 34, { size: 16, b: 1 });
+      const fb = (v) => (Math.abs(v) < 0.03 ? C.muted : v > 0 ? C.red : AUS), dr = dreieck(s), zt = (pf, v, a = 1) => { const an = Math.abs(v) > 0.03; g.poly(pf, { c: fb(v), w: an ? 1.4 + 2 * Math.abs(v) : 1.4 }); if (an) g.flow(v > 0 ? pf : pf.slice().reverse(), s.fl * Math.abs(v), { gap: 30, r: 3, c: fb(v) }); };
+      const E = dr ? [[846, 52], [912, 166], [780, 166]] : [[846, 50], [914, 170], [778, 170]], N = [846, 126], yK = [70, 112, 154];
+      const auf = [[[736, yK[0]], [764, yK[0]], [764, E[0][1]], E[0]], [[736, yK[1]], [764, yK[1]], [764, 188], [E[1][0], 188], E[1]], [[736, yK[2]], [752, yK[2]], [752, E[2][1]], E[2]]];
+      auf.forEach((a, k) => { zt(a, i[k]); g.circ(732, yK[k], 4, { fill: C.bg, w: 1.6 }); g.text(NAMEN[k], 718, yK[k], { al: 'c', size: 16, b: 1, c: col[k] }); });
+      const wick = (a, b, k) => { zt([a, b], iS[k]); const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; g.at(mx, my, Math.atan2(b[1] - a[1], b[0] - a[0]) / RAD, () => g.rect(-19, -8, 38, 16, { fill: Math.abs(iS[k]) > 0.03 ? fb(iS[k]) : C.fill2, c: C.ink, w: 1.4 })); g.text(NAMEN[k], mx + [dr ? 24 : 20, dr ? 0 : 14, dr ? -24 : -14][k], my + [dr ? -8 : 0, dr ? -17 : -15, dr ? -8 : -15][k], { al: 'c', size: 14, b: 1, c: col[k], frei: true }); };
+      if (dr) { wick(E[0], E[1], 0); wick(E[1], E[2], 1); wick(E[2], E[0], 2); } else { E.forEach((q, k) => wick(q, N, k)); g.circ(...N, 4.5, { fill: C.ink }); }
+      const gueltig = sin || HALL[H.join('')]; H.forEach((h, k) => { const x = X + 14 + k * 46; g.rect(x, 54, 40, 40, { fill: h ? C.yel : C.fill, c: C.ink, w: 1.4, r: 4 }); g.text('H' + (k + 1), x + 20, 64, { al: 'c', size: 11, c: h ? '#0b0b0b' : C.ink2 }); g.text(h, x + 20, 81, { al: 'c', size: 19, b: 1, c: h ? '#0b0b0b' : C.ink }); });
+      if (sin) g.lines(['Hall-Signale nur grob (60°),', 'für Sinusströme liefert', 'der Encoder den Winkel.'], X + 14, 118, { size: 14, c: C.ink2 });
+      else { g.arrow(X + 80, 99, X + 80, 117, { w: 2, s: 10 }); g.text(gueltig ? 'Transistoren leitend:' : 'Ungültiges Muster:', X + 14, 130, { size: 14, c: C.ink2 }); if (gueltig) { const o = TS(i, 1), u = TS(i, -1), w = g.m(o, X + 14, 154, { size: 20, c: C.red }); g.m(u, X + 34 + w, 154, { size: 20, c: AUS }); } else g.text('alle gesperrt', X + 14, 154, { size: 17, b: 1, c: C.red }); g.text(dr ? 'Strom 2 : 1 aufgeteilt' : 'Zwei Stränge in Reihe', X + 14, 180, { size: 13, c: C.ink2 }); }
+      // rechte Tafel
+      const kopf = (t) => { g.rect(X, 210, 424, 26, { fill: C.accent, r: 4 }); g.text(t, X + 12, 223, { size: 16, b: 1, c: '#fff' }); };
+      if (s.an === 'verl') {
+        kopf('Ströme und Drehmomente über dem Rotorwinkel');
+        const pl = (x, y, w, h, yr, f, c, l, un) => { g.plot({ x, y, w, h, fs: 12, xr: [0, 360], yr, yt: [0], xt: un ? [0, 120, 240, 360] : [], xl: un ? 'φ_{El} / °' : undefined, series: [{ f, n: 360, c, w: 2.4, fill: C.fill }], v: [[p, C.red, 2]] }); g.m(l, x - 12, y + 12, { al: 'r', size: 16, c }); };
+        NAMEN.forEach((Nm, k) => { pl(X + 42, 250 + k * 70, 158, 56, [-1.2, 1.2], (v) => straenge(s, v)[k], col[k], `i_{${Nm}}`); pl(X + 262, 250 + k * 70, 158, 56, [-0.7, 0.7], (v) => Mk(s, v, k), col[k], `M_{${Nm}}`); });
+        [0, 1, 2].forEach((k) => { const y = 468 + k * 32; g.plot({ x: X + 42, y, w: 158, h: 22, fs: 12, xr: [0, 360], yr: [-0.1, 1.15], yt: [], xt: k === 2 ? [0, 120, 240, 360] : [], xl: k === 2 ? 'φ_{El} / °' : undefined, series: [{ f: (v) => hall(s, v, k), n: 360, c: C.pilot, w: 2, fill: C.fill }], v: [[p, C.red, 2]] }); g.text('H' + (k + 1), X + 32, y + 11, { al: 'r', size: 13 }); });
+        const li = lauf(s) < 0; pl(X + 262, 468, 158, 86, li ? [-1.25, 0.25] : [-0.25, 1.25], (v) => Mg(s, v), C.green, 'M_{Mo}', 1);
+        return;
+      }
+      kopf(sin ? 'Sinuskommutierung' : 'Kommutierungssequenz');
+      const xA = X + 64, bw = 60, mitte = (j) => p0 + 60 * j + 30, xq = xA + q0, zh = 25, y0 = 238;
+      g.rect(xA + tk * bw, y0, bw, 340, { fill: C.wash }); g.text(sin ? 'Sektor' : 'Takt', X + 12, y0 + 13, { size: 15, b: 1 }); for (let j = 0; j < 6; j++) g.text(j, xA + (j + 0.5) * bw, y0 + 13, { al: 'c', size: 16, b: j === tk, c: j === tk ? C.accent : C.ink });
+      if (sin) NAMEN.forEach((Nm, k) => { const y = y0 + 28 + k * 50; g.line(xA, y + 24, xA + 360, y + 24, { c: C.line2, w: 1 }); g.poly(Array.from({ length: 121 }, (_, q) => [xA + q * 3, y + 24 - 20 * klem(s, p0 + q * 3)[k]]), { c: col[k], w: 2.4 }); g.m(`i_{${Nm}}`, X + 12, y + 24, { size: 18, c: col[k] }); });
+      else for (let z = 0; z < 6; z++) { const k = z >> 1, o = z % 2 === 0, y = y0 + 28 + z * zh; g.m(`S_{${NAMEN[k]}}^{${o ? '+' : '−'}}`, X + 12, y + zh / 2, { size: 17, c: col[k] });
+        for (let j = 0; j < 6; j++) { const v = klem(s, mitte(j))[k], an = o ? v > 0 : v < 0, c = o ? C.red : AUS; if (an) g.alpha(j === tk ? 0.9 : 0.24, () => g.rect(xA + j * bw, y + 2, bw, zh - 4, { fill: c })); g.text(an ? 1 : 0, xA + (j + 0.5) * bw, y + zh / 2, { al: 'c', size: 15, b: an, c: an ? (j === tk ? (g.dunkel ? C.bg : '#fff') : C.ink) : C.muted }); } g.line(X, y + zh, xA + 360, y + zh, { c: C.line, w: 1 }); }
+      const yH = y0 + 192; [0, 1, 2].forEach((k) => { const y = yH + k * 31, u = y + 25, o = y + 6, P = []; for (let j = 0; j <= 360; j += 2) P.push([xA + j, hall(s, p0 + Math.min(359.5, j + 0.5), k) ? o : u]); const T = []; P.forEach((a, j) => { if (j && P[j - 1][1] !== a[1]) T.push([a[0], P[j - 1][1]]); T.push(a); }); g.poly([[xA, u], ...T, [xA + 360, u]], { fill: C.yel, c: null }); g.poly(T, { w: 2 }); g.text('H' + (k + 1), X + 12, y + 16, { size: 16, b: 1 }); for (let j = 0; j < 6; j++) { const h = hall(s, mitte(j), k); g.text(h, xA + (j + 0.5) * bw, y + 16, { al: 'c', size: 14, b: h, c: h ? '#0b0b0b' : C.muted }); } });
+      const yD = yH + 102, li = lauf(s) < 0; g.m('M_{Mo}', X + 12, yD + 22, { size: 18, c: C.green }); const nul = li ? yD + 2 : yD + 40; g.line(xA, nul, xA + 360, nul, { c: C.line2, w: 1.2 }); g.poly(Array.from({ length: 361 }, (_, j) => [xA + j, nul - 34 * Mg(s, p0 + Math.min(j, 359) + 0.5)]), { c: C.green, w: 2.8 });
+      for (let j = 0; j <= 6; j++) g.line(xA + j * bw, y0 + 4, xA + j * bw, y0 + 340, { c: C.line2, w: 1, dash: [2, 4] }); g.line(xq, y0 + 24, xq, y0 + 340, { c: C.red, w: 2 });
+      for (let j = 0; j <= 6; j += 2) g.text(n(mod(p0 + 60 * j, 360), 0) + '°', xA + j * bw, y0 + 351, { al: 'c', size: 12, c: C.muted }); g.m('φ_{El}', X + 12, y0 + 351, { size: 15, c: C.ink2 });
     },
-    info(s) { const p = mod(s.phi, 360); let a = 9, b = -9, m = 0; for (let x = 0; x < 360; x += 3) { const v = Mg(s, x + 0.5); a = Math.min(a, v); b = Math.max(b, v); m += v / 120; } return [['Elektrischer Winkel $φ_{El}$', n(p, 0), '°'], ['Klemmenströme U / V / W', [0, 1, 2].map((k) => n(kl(s, p, k), s.art === 'sinus' ? 2 : 0)).join(' / '), 'Î'], ['Drehmoment $M_{Mo}/M_0$', n(Mg(s, p), 2)], ['Mittelwert', n(m, 2)], ['Welligkeit (Spitze–Spitze)', n(b - a, 2)]]; },
+    info(s) { const p = mod(s.phi, 360), i = klem(s, p); let a = 9, b = -9, m = 0; for (let x = 0; x < 360; x += 3) { const v = Mg(s, x + 0.5); a = Math.min(a, v); b = Math.max(b, v); m += v / 120; } return [['Elektrischer Winkel $φ_{El}$', n(p, 0), '°'], ['Hall-Muster H1 H2 H3', muster(s, p).join(' ')], ['Klemmenströme U / V / W', i.map((v) => n(v, s.art === 'sinus' ? 2 : 0)).join(' / '), 'Î'], ['Drehmoment $M_{Mo}/M_0$', `<span style="color:${EA.PAL[EA.dark() ? 'dark' : 'light'].green}">${n(Mg(s, p), 2)}</span>`], ['Mittelwert', n(m, 2)], ['Welligkeit (Spitze–Spitze)', n(b - a, 2)]]; },
     formeln: ['\\t{BLDC-Motor = EC-Motor}', '\\t{= PMSM mit elektronischer Kommutierung}', 'M_{Mo} = M_U + M_V + M_W ~ I_A', ['$M_0$: Drehmoment bei Blockkommutierung in Sternschaltung. Verglichen wird bei gleichem Klemmenstrom.']],
-    merke: ['Solange ein Leiter unter demselben Pol bleibt, erzeugt ein konstanter Strom ein konstantes Drehmoment.', 'Pro Strang entstehen Lücken von 60°, die Summe der drei Stränge ist konstant.', 'Drei Hall-Signale genügen, um die sechs Schaltzustände zu unterscheiden.', 'Dreieck: weniger Drehmoment pro Ampere Klemmenstrom, dafür höhere Drehzahl bei gleicher Spannung.'],
+    merke: ['Die Hall-Sensoren melden, welcher Rotorpol ihnen gegenübersteht. Drei Signale unterscheiden sechs Takte von je 60° elektrisch.', 'Die Muster 000 und 111 kommen im fehlerfreien Betrieb nicht vor und zeigen einen Sensorfehler an.', 'Das Statorfeld eilt dem Rotor um 60° bis 120° voraus, im Mittel um 90°.', 'Pro Strang entstehen Lücken von 60°, die Summe der drei Stränge ist konstant.', 'Dreieck: weniger Drehmoment pro Ampere Klemmenstrom, dafür höhere Drehzahl bei gleicher Spannung.'],
   });
 
   /* ---------------- Asynchronmotor: Typenschild ---------------- */
