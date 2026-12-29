@@ -140,6 +140,17 @@
     for (let i = 0; i < z; i++) for (const [q, R] of [[-0.36, rf], [-0.25, r], [-0.13, ra], [0.13, ra], [0.25, r], [0.36, rf]]) { const a = a0 + (i + q) * p; pts.push([x + R * Math.cos(a), y + R * Math.sin(a)]); }
     g.poly(pts, { fill: col, c: g.c.ink, w: 1.4 }); g.circ(x, y, r, { c: g.c.ink, w: 1, dash: [7, 4, 2, 4] }); g.circ(x, y, r * 0.18 + 6, { fill: g.c.bg, w: 1.6 }); g.line(x, y, x + rf * 0.8 * Math.cos(a0), y + rf * 0.8 * Math.sin(a0), { w: 4, c: g.c.bg, cap: 'round' }); g.circ(x, y, 4, { fill: g.c.ink });
   }
+  /* Drehende Welle von der Seite (Achse waagerecht). th: Drehwinkel, 0 = oben, wachsend zum Betrachter hin und nach unten.
+     Die gelbe Längsmarkierung bleibt an ihrer Stelle und läuft nur um: So ist die Drehung vom Verschieben zu unterscheiden. */
+  function welle(g, x0, x1, y, r, th, o = {}) {
+    const C = g.c, w = x1 - x0, hr = g.x.createLinearGradient(0, y - r, 0, y + r); g.rect(x0, y - r, w, 2 * r, { fill: o.fill || C.fill2 });
+    if (o.gang) g.clip(x0, y - r, w, 2 * r, () => { // Rechtsgewinde: sichtbare Gänge laufen von links oben nach rechts unten
+      g.x.globalAlpha *= o.stark; for (let q = x0 - 2 * o.gang - mod(x0 + (th / 2 / Math.PI) * o.gang, o.gang); q < x1 + o.gang; q += o.gang) g.poly([0, 1, 2, 3, 4, 5, 6].map((i) => [q + (o.gang * i) / 12, y - r * Math.cos((Math.PI * i) / 6)]), { w: Math.min(2, o.gang * 0.28), c: C.ink2 }); });
+    [[0, 0.3, C.yel, 1], [Math.PI, 0.13, C.ink, 0.6]].forEach(([dreh, b, farbe, al]) => { // gegenüber eine dunkle Linie, damit immer eine Markierung vorn ist
+      const a = mod(th + dreh + b, 2 * Math.PI), u = Math.max(0, a - 2 * b), v = Math.min(Math.PI, a); if (v <= u) return;
+      g.clip(x0, y - r, w, 2 * r, () => { g.x.globalAlpha *= al * (o.mark ?? 1); const ya = y - r * Math.cos(u), yb = y - r * Math.cos(v); g.rect(x0, ya, w, yb - ya, { fill: farbe }); if (!dreh) [ya, yb].forEach((q) => g.line(x0, q, x1, q, { w: 0.8, c: C.ink })); }); });
+    [[0, 'rgba(0,0,0,.22)'], [0.28, 'rgba(255,255,255,.28)'], [0.5, 'rgba(255,255,255,0)'], [1, 'rgba(0,0,0,.38)']].forEach((q) => hr.addColorStop(...q)); g.rect(x0, y - r, w, 2 * r, { fill: hr }); g.rect(x0, y - r, w, 2 * r, { w: o.w || 1.4 });
+  }
   EA.add({
     id: 'getriebe', kap: 1, kurz: 'Zahnradgetriebe & Gewindeantrieb', titel: 'Umformer: Zahnradgetriebe & Gewindeantrieb', uebung: '1.2', thumb: { werte: {}, t: 0.4 },
     ctl: [
@@ -150,9 +161,9 @@
     init(s) { s.w1 = 0; s.x = 0; s.vx = 0; s.dir = 1; s.psi = 0; },
     step(s, dt) {
       if (s.view === 'zahn') s.w1 += (s.n1 / 3000) * 1.8 * dt;
-      else { // Trapezprofil, stark verlangsamt: Zeitlupe 1:6
-        const p = lin(s), T = dt / 6, L = HUB, br = (s.vx * s.vx) / (2 * Math.max(s.a, 0.5)); if (s.dir * s.vx >= 0 && s.dir * (s.dir * L / 2 - s.x) <= br) s.dir *= -1;
-        s.vx = clamp(s.vx + s.dir * Math.max(s.a, 0.5) * T, -p.vm, p.vm); s.x = clamp(s.x + s.vx * T, -0.25, 0.25); EA.rec(s, { v: s.vx * 60, x: s.x * 1000 }, 10);
+      else { // Trapezprofil, stark verlangsamt: Zeitlupe 1:10
+        const p = lin(s), T = dt / 10, L = HUB, br = (s.vx * s.vx) / (2 * Math.max(s.a, 0.5)); if (s.dir * s.vx >= 0 && s.dir * (s.dir * L / 2 - s.x) <= br) s.dir *= -1;
+        s.vx = clamp(s.vx + s.dir * Math.max(s.a, 0.5) * T, -p.vm, p.vm); s.x = clamp(s.x + s.vx * T, -0.25, 0.25); EA.rec(s, { v: s.vx * 60, x: s.x * 1000 }, 16);
       }
     },
     draw(g, s) {
@@ -165,26 +176,36 @@
         g.m('n_{1}, M_{1}', ...g.pol(x1, y, k1 + 38, 270), { al: 'c', size: 19, c: C.V }); g.m('n_{2}, M_{2}', ...g.pol(x2, y, k2 + 38, 90), { al: 'c', size: 19, c: C.N });
         g.m(`i_{G} = n_{1} / n_{2} = z_{2} / z_{1} = ${n(iG(s), 2)}`, 480, 24, { al: 'c', size: 24 }); return;
       }
-      const p = lin(s), y = 250, X = 545 + s.x * 900, ph = (s.x / (s.h / 1000)) * 2 * Math.PI, pit = Math.max(9, s.h * 0.9);
+      const p = lin(s), y = 250, X = 575 + s.x * 820, ph = (s.x / (s.h / 1000)) * 2 * Math.PI, pit = s.h * 0.82, r = 17;
+      // Rechtsgewinde: Mutter nach rechts = Vorderseite der Spindel läuft nach oben. Schnelle Drehung verwischt wie beim Zuschauen.
+      const thS = 1.1 - ph, thM = s.iS > 1 ? 1.1 + ph * s.iS : thS, U = Math.abs(s.vx) / (s.h / 1000) / 20, stark = 0.6 - 0.35 * clamp(U / 3, 0, 1), blass = (q) => 1 - 0.65 * clamp((q - 7) / 8, 0, 1), mS = blass(U), mM = blass(U * s.iS);
       g.rect(250, 380, 650, 70, { fill: C.fill2, w: 1.6 }); g.text('Maschinenbett', 575, 416, { al: 'c', size: 16 });
-      [290, 860].forEach((q) => g.hatch(q - 14, 205, 28, 175, { d: 7 })); g.rect(304, y - 13, 542, 26, { fill: C.fill, w: 1.4 });
-      g.clip(304, y - 13, 542, 26, () => { for (let q = 304 - pit * 2 + mod(s.x * 900, pit); q < 860; q += pit) g.line(q, y + 13, q + pit * 0.5, y - 13, { w: 2.4, c: C.ink2 }); });
-      g.text('Gewindespindel', 440, y + 32, { al: 'c', size: 14, c: C.ink2 }); g.m('h_{Sp}', 330 + pit / 2, y + 34, { al: 'c', size: 17 }); g.arrow(330, y + 20, 330 + pit, y + 20, { w: 1.3, both: true, s: 5 });
+      welle(g, 304, 846, y, r, thS, { fill: C.fill, gang: pit, stark, mark: mS }); 
+      // Freies Wellenende, leicht von rechts gesehen: Der Drehpfeil läuft rechts hinter der Welle vorbei und links davor
+      const ring = (a0, a1) => Array.from({ length: 31 }, (_, i) => { const a = (a0 + ((a1 - a0) * i) / 30) * RAD; return [898 - 14 * Math.cos(a), y - (s.vx > 0 ? 1 : -1) * 31 * Math.sin(a)]; }), dreht = Math.abs(s.vx) > 0.01;
+      if (dreht) g.poly(ring(-200, -90), { c: C.ink, w: 2.2 }); welle(g, 874, 922, y, 11, thS, { mark: mS });
+      g.poly(Array.from({ length: 32 }, (_, i) => [922 + 4 * Math.cos((i * Math.PI) / 16), y + 11 * Math.sin((i * Math.PI) / 16)]), { fill: C.fill2, c: C.ink, w: 1.4 });
+      if (dreht) { const b = ring(-90, 148), e = b[30], q = b[27]; g.poly(b.slice(0, 28), { c: C.ink, w: 2.2 }); g.head(e[0], e[1], Math.atan2(e[1] - q[1], e[0] - q[0]), 12); }
+      [[304, 311], [839, 846]].forEach(([a, b]) => welle(g, a, b, y, 24, thS, { mark: mS })); [290, 860].forEach((q) => g.hatch(q - 14, 220, 28, 160, { d: 7 }));
+      g.m('h_{Sp}', 330 + pit / 2, y + 42, { al: 'c', size: 17 }); [330, 330 + pit].forEach((q) => g.line(q, y + r + 1, q, y + 30, { w: 1 })); if (pit > 16) g.arrow(330, y + 25, 330 + pit, y + 25, { w: 1.3, both: true, s: 5 }); else { g.arrow(318, y + 25, 330, y + 25, { w: 1.3, s: 5 }); g.arrow(342 + pit, y + 25, 330 + pit, y + 25, { w: 1.3, s: 5 }); }
+      g.text('Gewinde-', 916, y + 48, { al: 'c', size: 14, c: C.ink2 }); g.text('spindel', 916, y + 64, { al: 'c', size: 14, c: C.ink2 });
+      g.m('n_{Sp}', 936, y - 27, { al: 'c', size: 18 });
       g.rect(X - 95, 330, 190, 50, { fill: C.fill, w: 1.4 }); g.rect(X - 115, 150, 230, 66, { fill: C.N, w: 1.6, r: 4 }); g.text('Maschinentisch', X, 172, { al: 'c', c: '#fff', size: 16, b: 1 }); g.m('m_{M}', X, 197, { al: 'c', c: '#fff' });
-      g.rect(X - 95, 216, 20, 114, { fill: C.N, w: 1.4 }); g.rect(X + 75, 216, 20, 114, { fill: C.N, w: 1.4 }); g.rect(X - 42, y - 32, 84, 64, { fill: C.V, w: 1.6, r: 3 }); g.rect(X - 14, 216, 28, 8, { fill: C.V }); g.text('Mutter', X, y, { al: 'c', size: 14, b: 1, c: '#1a1a1a' });
+      g.rect(X - 95, 216, 20, 114, { fill: C.N, w: 1.4 }); g.rect(X + 75, 216, 20, 114, { fill: C.N, w: 1.4 }); [[216, y - r - 216], [y + r, 25]].forEach(([a, b]) => g.rect(X - 42, a, 84, b, { fill: C.V, w: 1.6 })); g.text('Mutter', X, y + r + 13, { al: 'c', size: 14, b: 1, c: '#1a1a1a' });
       const gy = s.iS > 1 ? 74 : 0; g.rect(40, y - 45 + gy, 120, 90, { fill: C.V, w: 1.8, r: 4 }); g.text('Motor', 100, y + gy - 8, { al: 'c', b: 1, c: '#1a1a1a' }); g.m('J_{Mo}', 100, y + gy + 16, { al: 'c', c: '#1a1a1a' });
-      if (gy) { g.rect(160, y + gy - 5, 40, 10, { fill: C.fill2, w: 1.2 }); const r2 = (gy * s.iS) / (1 + s.iS), r1 = gy - r2; g.rect(196, y + gy - r1, 26, 2 * r1, { fill: C.fill, w: 1.6 }); g.rect(196, y - r2, 26, 2 * r2, { fill: C.fill, w: 1.6 }); g.rect(222, y - 6, 54, 12, { fill: C.fill2, w: 1.2 }); g.text('Getriebe', 209, y - r2 - 16, { al: 'c', size: 14 }); g.m('i_{G}', 209, y - r2 + 14, { al: 'c', size: 16 }); } else { g.rect(160, y - 7, 116, 14, { fill: C.fill2, w: 1.2 }); g.rect(200, y - 22, 16, 44, { fill: C.fill2, w: 1.6 }); g.rect(220, y - 22, 16, 44, { fill: C.fill2, w: 1.6 }); g.text('Kupplung', 218, y - 36, { al: 'c', size: 14 }); }
-      const a = mod((ph * s.iS) / RAD, 360); g.circ(100, y + gy + 82, 24, { fill: C.bg, w: 1.6 }); const q = g.pol(100, y + gy + 82, 22, a); g.line(100, y + gy + 82, q[0], q[1], { w: 3, c: C.V }); g.m('φ_{Mo}', 140, y + gy + 84);
+      if (gy) { welle(g, 160, 196, y + gy, 8, thM, { mark: mM, w: 1.2 }); const r2 = (gy * s.iS) / (1 + s.iS), r1 = gy - r2; welle(g, 196, 222, y + gy, r1, thM, { fill: C.fill, mark: mM, w: 1.6 }); welle(g, 196, 222, y, r2, thS, { fill: C.fill, mark: mS, w: 1.6 }); welle(g, 222, 276, y, 9, thS, { mark: mS, w: 1.2 }); g.text('Getriebe', 209, y - r2 - 16, { al: 'c', size: 14 }); g.m('i_{G}', 240, y - 24, { al: 'c', size: 16 }); } else { welle(g, 160, 276, y, 9, thS, { mark: mS, w: 1.2 }); [200, 220].forEach((q) => welle(g, q, q + 16, y, 22, thS, { mark: mS, w: 1.6 })); g.text('Kupplung', 218, y - 36, { al: 'c', size: 14 }); }
+      g.circ(100, y + gy + 82, 24, { fill: C.bg, w: 1.6 }); g.line(100, y + gy + 82, 100 - 22 * Math.sin(thM), y + gy + 82 - 22 * Math.cos(thM), { w: 3, c: C.V }); // Blick von rechts auf die Motorwelle
+      g.m('φ_{Mo}', 140, y + gy + 84);
       if (Math.abs(s.vx) > 0.01) { const L = (s.vx / Math.max(p.vm, 0.01)) * 95; g.arrow(X, 118, X + L, 118, { c: C.green, w: 4 }); g.m('v_{M}', X - EA.sgn(L) * 24, 118, { c: C.green, al: 'c', size: 20 }); }
-      if (s.FL > 0) { const L = 30 + s.FL / 60, d = s.vx < 0 ? -1 : 1; g.arrow(X + d * (118 + L), 184, X + d * 118, 184, { c: C.red, w: 4 }); g.m('F_{L}', X + d * (118 + L / 2), 162, { al: 'c', c: C.red, size: 20 }); }
-      g.m(s.vorg === 'n' ? `v_{M} = h_{Sp} · n_{Mo} / i_{G} = ${n(p.v, 1)} m/min` : `n_{Mo} = i_{G} · v_{M} / h_{Sp} = ${n(p.nMo, 0)} min^{−1}`, 575, 42, { al: 'c', size: 24 }); g.text('Zeitlupe 1 : 6', 900, 500, { al: 'r', size: 14, c: C.muted });
+      if (s.FL > 0) { const L = 30 + s.FL / 80, d = s.vx < 0 ? -1 : 1; g.arrow(X + d * (118 + L), 184, X + d * 118, 184, { c: C.red, w: 4 }); g.m('F_{L}', X + d * (118 + L / 2), 162, { al: 'c', c: C.red, size: 20 }); }
+      g.m(s.vorg === 'n' ? `v_{M} = h_{Sp} · n_{Mo} / i_{G} = ${n(p.v, 1)} m/min` : `n_{Mo} = i_{G} · v_{M} / h_{Sp} = ${n(p.nMo, 0)} min^{−1}`, 575, 42, { al: 'c', size: 24 }); g.text('Zeitlupe 1 : 10', 900, 500, { al: 'r', size: 14, c: C.muted });
     },
     info(s) {
       if (s.view === 'zahn') { const i = iG(s); return [['Übersetzung $i_G$', n(i, 2)], ['Abtriebsdrehzahl $n_2$', n(s.n1 / i, 0), 'min⁻¹'], ['Abtriebsdrehmoment $M_2$', n((s.M1 * i * s.eta) / 100, 1), 'Nm'], ['Leistung Antrieb $P_1$', n((s.M1 * s.n1 * 2 * Math.PI) / 60000, 2), 'kW'], ['Leistung Abtrieb $P_2$', n((s.M1 * s.n1 * 2 * Math.PI * s.eta) / 6e6, 2), 'kW']]; }
       const p = lin(s); return [['Motordrehzahl $n_{Mo}$', n(p.nMo, 0), 'min⁻¹'], ['Geschwindigkeit $v_M$', n(p.v, 1), 'm/min'], ['Lastdrehmoment $M_L$', n(p.ML, 2), 'Nm'], ['Äquiv. Trägheitsmoment $J_M$', n(p.JM * 1e3, 3), '10⁻³ kg m²'], ['Winkelbeschl. $\\t{d}ω/\\t{d}t$', n(p.al, 0), 'rad/s²'], ['Motordrehmoment (Beschleunigen)', n(p.MMo, 2), 'Nm'], ['Motordrehmoment ($v$ = konst.)', n(p.ML, 2), 'Nm']];
     },
-    plots: [{ h: 'Geschwindigkeit $v_M$', cfg: (s, C) => { if (s.view !== 'gew') return false; const v = vSoll(s), m = Math.max(110, v * 1.1); return EA.tp(s, 10, [-m, m], [['v', C.green, 'v_{M} / (m/min)']], { xl: 't / s (Zeitlupe)', hl: v ? [[v, C.muted], [-v, C.muted]] : [] }); } }, { h: 'Äquivalentes Trägheitsmoment über $h_{Sp}$', cfg: (s, C) => { const f = (h) => lin(Object.assign({}, s, { h })).JM * 1e3; return s.view === 'gew' && { xr: [0, 40], yr: [0, f(40) * 1.05], xl: 'h_{Sp} / mm', yl: 'J_{M} / 10^{−3} kg m^{2}', yo: 10, series: [{ f: (h) => f(Math.max(h, 0.01)), c: C.N }], pts: [[s.h, f(s.h)]] }; } }],
+    plots: [{ h: 'Geschwindigkeit $v_M$', cfg: (s, C) => { if (s.view !== 'gew') return false; const v = vSoll(s), m = Math.max(110, v * 1.1); return EA.tp(s, 16, [-m, m], [['v', C.green, 'v_{M} / (m/min)']], { xl: 't / s (Zeitlupe)', hl: v ? [[v, C.muted], [-v, C.muted]] : [] }); } }, { h: 'Äquivalentes Trägheitsmoment über $h_{Sp}$', cfg: (s, C) => { const f = (h) => lin(Object.assign({}, s, { h })).JM * 1e3; return s.view === 'gew' && { xr: [0, 40], yr: [0, f(40) * 1.05], xl: 'h_{Sp} / mm', yl: 'J_{M} / 10^{−3} kg m^{2}', yo: 10, series: [{ f: (h) => f(Math.max(h, 0.01)), c: C.N }], pts: [[s.h, f(s.h)]] }; } }],
     formeln: ['i_G = \\frac{n_1}{n_2} = \\frac{z_2}{z_1},   M_2 = η_G i_G M_1', 'v_M = h_{Sp} · n_{Sp} = h_{Sp} · \\frac{n_{Mo}}{i_G}', 'M_L = \\frac{1}{η_G} \\frac{1}{i_G} \\frac{1}{η_{Sp}} \\frac{h_{Sp}}{2π} F_L', 'J_M = \\frac{1}{η_G η_{Sp}} \\frac{1}{(2π)^2} (\\frac{h_{Sp}}{i_G})^2 m_M', ['Hier: $η_G$ = 1, $J_{Mo}$ = 4,51 · 10⁻³ kg m², $J_{Sp}$ = 0,0204 · 10⁻³ kg m²']],
-    merke: ['Ein Getriebe setzt Drehzahl in Drehmoment um. Die Leistung bleibt bis auf Verluste gleich.', 'Das auf den Motor bezogene Trägheitsmoment sinkt mit $i_G^2$ und mit kleinerer Steigung $h_{Sp}$.', 'Miteinander kämmende Räder drehen gegenläufig.'],
+    merke: ['Ein Getriebe setzt Drehzahl in Drehmoment um. Die Leistung bleibt bis auf Verluste gleich.', 'Das auf den Motor bezogene Trägheitsmoment sinkt mit $i_G^2$ und mit kleinerer Steigung $h_{Sp}$.', 'Miteinander kämmende Räder drehen gegenläufig.', 'Gewindeantrieb: Die Spindel ist axial gelagert und dreht sich nur (gelbe Markierung). Die Mutter ist am Tisch gegen Verdrehen gesichert und wandert je Spindelumdrehung um $h_{Sp}$.'],
   });
 })();

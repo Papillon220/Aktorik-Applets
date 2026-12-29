@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const EA = window.EA, el = EA.el, $ = (i) => document.getElementById(i), main = $('main');
-  EA.VERSION = 'V1.14';
+  EA.VERSION = 'V1.15';
   let cur = null, page = null;
   const last = {}; // je Kapitel zuletzt gewähltes Beispiel
   const base = () => location.href.split('#')[0];
