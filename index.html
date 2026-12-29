@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Elektrische Antriebe &amp; Aktorik</title>
+  <meta name="description" content="Interaktive Animationen zur Vorlesung Elektrische Antriebe &amp; Aktorik, DHBW Stuttgart">
+  <link rel="icon" href="img/dhbw_bildmarke.png">
+  <link rel="stylesheet" href="css/style.css">
+  <script>/* Hell/Dunkel vor dem ersten Zeichnen setzen */ try { const t = localStorage.getItem('elanak-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) { /* ignorieren */ }</script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <a class="dhbw-logo" href="https://www.dhbw-stuttgart.de/" target="_blank" rel="noopener" title="DHBW Stuttgart – www.dhbw-stuttgart.de (neuer Tab)">
+        <img class="logo-light" src="img/dhbw_bildmarke.png" width="33" height="32" alt="DHBW Stuttgart">
+        <img class="logo-dark" src="img/dhbw_bildmarke_weiss.png" width="33" height="32" alt="DHBW Stuttgart">
+      </a>
+      <span class="brand-sep" aria-hidden="true"></span>
+      <a class="brand-name" href="#uebersicht" title="Zur Übersicht">Elektrische Antriebe &amp; Aktorik</a>
+    </div>
+    <nav class="tabs" id="tabs" role="tablist"></nav>
+    <div class="head-right">
+      <button class="btn small theme-btn" id="themeBtn" title="Darstellung: automatisch (wie das System), hell oder dunkel">◐ Auto</button>
+      <div class="author">
+        <span class="author-name">Prof. Dr.-Ing. Frank Bender</span>
+        <span class="author-meta"><span class="lang">DHBW Stuttgart · Letzte Änderung: </span><time id="lastModified">–</time> · <span id="version"></span></span>
+      </div>
+    </div>
+  </header>
+  <main id="main"></main>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="js/core.js"></script>
+  <script src="js/hand3d.js"></script>
+  <script src="js/k1-grundlagen.js"></script>
+  <script src="js/k2-gleichstrom.js"></script>
+  <script src="js/k2-schrittmotor.js"></script>
+  <script src="js/k2-drehstrom.js"></script>
+  <script src="js/k2-direkt-foc.js"></script>
+  <script src="js/k3-hydraulik.js"></script>
+  <script src="js/k3-ventile.js"></script>
+  <script src="js/k4-unkonventionell.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
