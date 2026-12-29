@@ -58,6 +58,7 @@ Die Animationen starten mit Tempo 0,50×. Angegebene Geschwindigkeiten und Zeitl
 | `index.html`, `css/style.css` | Seitengerüst und Gestaltung |
 | `js/core.js` | Bedienelemente, Zeichenfunktionen, Formelsatz, Diagramme |
 | `js/hand3d.js` | Räumliche Hand für die Rechte-Hand-Regel |
+| `js/pumpe3d.js` | Räumliches Modell der Axialkolbeneinheit (WebGL ohne Bibliothek; ohne WebGL erscheint das Schnittbild) |
 | `js/main.js` | Reiter, Direktlinks, Übersicht, Folien-Links, Versionsnummer |
 | `js/k1-…` bis `js/k4-…` | Beispiele nach Kapiteln |
 | `js/k3-schaltplaene.js` | Hydraulikschaltplan: Hubtisch und Fahrantrieb |

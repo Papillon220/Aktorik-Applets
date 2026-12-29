@@ -92,29 +92,64 @@
   const ax = (s) => { const d = s.d / 10, D = s.D / 10, Vg = (s.z * Math.PI) / 4 * d * d * D * Math.tan(s.al * RAD), Q = (Vg * s.n * 0.95) / 1000, M = (Math.abs(Vg) * 1e-6 * s.p * 1e5) / (2 * Math.PI * 0.9), P = (Math.abs(Q) / 60000) * s.p * 1e5 / 1000; return { Vg, Q, M, P, Pan: P / 0.95 / 0.9, h: D * 10 * Math.tan(s.al * RAD) }; };
   const summe = (z, a) => { let q = 0; for (let k = 0; k < z; k++) q += Math.max(0, Math.sin((a + (k * 360) / z) * RAD)); return q; };
   const delta = (z) => (z % 2 ? (Math.PI / 2 / z) * Math.tan(Math.PI / 4 / z) : (Math.PI / z) * Math.tan(Math.PI / 2 / z)) * 100;
+  const d3 = (s) => s.ans === '3d';
+  /* Beschriftung des 3D-Modells: Namen in fester Zeile oben und unten, Linie zu einer sichtbaren Stelle des Bauteils.
+     Die gewählte Stelle bleibt, solange sie sichtbar ist; ganz verdeckte Bauteile werden nicht beschriftet. */
+  const raumText = (g, s, { auf, teil }, R, xw, rk) => {
+    const C = g.c, w0 = s.th * RAD, ta = Math.tan(s.a * RAD), al = s.a * RAD, sa = Math.sin(al), ca = Math.cos(al), xp = xw - 22, linie = (p, o) => g.poly(p.map((q) => auf(q)), o), kreis = (m, fn) => Array.from({ length: m }, (_, k) => fn((2 * Math.PI * k) / m));
+    const ab = (r, w) => auf([xp + r * Math.sin(w), r * Math.cos(w), 0]);
+    // Winkel nur zeigen, wenn man nicht auf die Kante seiner Ebene schaut
+    if (Math.abs(s.a) > 2 && Math.abs(Math.cos(s.gier * RAD) * Math.cos(s.neig * RAD)) > 0.3) { linie([[xp, 0, 0], [xp, 158, 0]], { c: C.muted, w: 1.2, dash: [6, 4] }); linie([[xp, 0, 0], [xp + 158 * sa, 158 * ca, 0]], { c: C.muted, w: 1.2, dash: [6, 4] }); const b = []; for (let k = 0; k <= 12; k++) b.push([xp + 150 * Math.sin((al * k) / 12), 150 * Math.cos((al * k) / 12), 0]); linie(b, { c: C.ink, w: 1.8 }); const am = [167, 128, 105, 85].map((r) => ab(r, al / 2)); g.m('α', ...(am.find((q) => q[1] > (s.namen ? 36 : 14)) || am[3]).slice(0, 2), { al: 'c', size: 20, frei: true }); }
+    if (s.n) { const b = kreis(40, (w) => auf([508, 32 * Math.cos(w - 0.7), -32 * Math.sin(w - 0.7)])).slice(0, 31), e = b[30], v = b[28]; g.poly(b.slice(0, -1), { c: C.ink, w: 2.4 }); if (Math.hypot(e[0] - v[0], e[1] - v[1]) > 1) g.head(e[0], e[1], Math.atan2(e[1] - v[1], e[0] - v[0]), 11); }
+    if (!s.namen) return;
+    const I = EA.PUMPE_ID, ks = Array.from({ length: s.z }, (_, k) => { const a = w0 + (2 * Math.PI * k) / s.z, y = R * Math.cos(a), z = -R * Math.sin(a); return [xw + y * ta, y, z]; }), kipp = (x, y, z) => [xp + x * ca + y * sa, y * ca - x * sa, z], um = (x, r, m) => kreis(m, (w) => [x, r * Math.cos(w), -r * Math.sin(w)]);
+    const ORTE = {
+      Schrägscheibe: [I.scheibe, [...kreis(12, (w) => kipp(1, 138 * Math.cos(w), 138 * Math.sin(w))), ...[-12, 14].flatMap((x) => kreis(12, (w) => kipp(x, 122 * Math.cos(w), 122 * Math.sin(w))))]],
+      'Zylinderblock (rotiert)': [s.art === 'klar' ? 0 : I.block, [...um(330, 126, 16), ...um(270, 126, 16)]], Steuerscheibe: [I.steuer, [...um(429, 126, 16), ...um(436, 118, 16), ...um(422, 118, 16)]],
+      Gleitschuh: [I.schuh, ks.flatMap(([x, y, z]) => kreis(8, (w) => [x - 2, y + 14 * Math.cos(w), z + 14 * Math.sin(w)]))], Kolben: [I.kolben, ks.flatMap(([x, y, z]) => [55, 85].flatMap((d) => kreis(6, (w) => [x + d, y + 0.8 * rk * Math.cos(w), z + 0.8 * rk * Math.sin(w)])))],
+      Triebwelle: [I.welle, [...um(452, 11, 8), ...um(485, 11, 8), ...um(40, 11, 8), ...um(500, 6, 4), ...um(5, 6, 4)]],
+    };
+    s.anker = s.anker || {};
+    const reihe = (y, oben, namen) => {
+      const p = []; namen.forEach((t) => { const [id, q] = ORTE[t], ok = (o) => o && (id ? teil(o) === id : auf(o)[2] > 0); let i = s.anker[t]; if (teil && !ok(q[i])) { i = -1; let b = 1e9; q.forEach((o, k) => { if (!ok(o)) return; const a = auf(o), e = oben ? a[1] : -a[1]; if (e < b) { b = e; i = k; } }); s.anker[t] = i; } if (i >= 0) p.push({ t, p: auf(q[i]), b: t.length * 3.9 + 8 }); });
+      p.sort((u, v) => u.p[0] - v.p[0]); p.forEach((u, i) => { u.x = clamp(u.p[0], u.b + 4, 690 - u.b); if (i) u.x = Math.max(u.x, p[i - 1].x + p[i - 1].b + u.b); }); for (let i = p.length - 1, r = 690; i >= 0; i--) { p[i].x = Math.min(p[i].x, r - p[i].b); r = p[i].x - p[i].b; }
+      p.forEach((u) => { g.line(u.x, y + (oben ? 10 : -10), u.p[0], u.p[1], { c: C.ink2, w: 1.1 }); g.circ(u.p[0], u.p[1], 2.8, { fill: C.ink, c: C.bg, w: 1 }); g.text(u.t, u.x, y, { al: 'c', size: 14, frei: true }); });
+    };
+    reihe(14, true, ['Schrägscheibe', 'Zylinderblock (rotiert)', 'Steuerscheibe']); reihe(402, false, ['Gleitschuh', 'Kolben', 'Triebwelle']);
+  };
   EA.add({
     id: 'axialkolbeneinheit', kap: 3, kurz: 'Axialkolbeneinheit', titel: 'Axialkolbeneinheit in Schrägscheibenbauart', uebung: '4.1', thumb: { werte: { al: 22 }, t: 0.6 },
     ctl: [
+      { h: 'Ansicht', it: [{ ty: 'seg', k: 'ans', v: '3d', o: [['3d', '3D-Modell'], ['schnitt', 'Schnittbild']] }, { ty: 'hint', t: 'Mit gedrückter Maustaste oder dem Finger im Bild drehen.', vis: d3 },
+        { ty: 'btns', vis: d3, o: [['Schräg', -32, 20], ['Seite', 0, 0], ['Schrägscheibe', 90, 0], ['Steuerscheibe', -90, 0], ['Oben', 0, 90], ['Rückseite', 150, 20]].map(([l, a, b]) => [l, (s) => { s.gier = a; s.neig = b; }]) },
+        { ty: 'seg', k: 'art', v: 'schnitt', l: 'Zylinderblock', vis: d3, o: [['schnitt', 'aufgeschnitten'], ['klar', 'durchsichtig'], ['voll', 'geschlossen']] },
+        { ty: 'range', k: 'gier', v: -32, l: 'Drehen', min: -180, max: 180, st: 1, u: '°', vis: d3 }, { ty: 'range', k: 'neig', v: 20, l: 'Neigen', min: -90, max: 90, st: 1, u: '°', vis: d3 }, { ty: 'range', k: 'zoom', v: 100, l: 'Größe', min: 60, max: 250, st: 5, u: '%', vis: d3 }, { ty: 'chk', k: 'namen', v: true, l: 'Beschriftung', vis: d3 }] },
       { h: 'Verstellung', it: [{ ty: 'range', k: 'al', v: 25, l: 'Schwenkwinkel $α$', min: -25, max: 25, st: 1, u: '°' }, { ty: 'btns', o: [['Maximum 25°', (s) => (s.al = 25)], ['Nullförderung', (s) => (s.al = 0)], ['Durchschwenken', (s) => (s.al = -s.al || -25)]] }, { ty: 'range', k: 'n', v: 1800, l: 'Antriebsdrehzahl $n$', min: 0, max: 3000, st: 100, u: 'min⁻¹' }, { ty: 'range', k: 'p', v: 300, l: 'Druckdifferenz $Δp$', min: 0, max: 350, st: 10, u: 'bar' }] },
       { h: 'Geometrie', it: [{ ty: 'range', k: 'z', v: 7, l: 'Kolbenzahl $z$', min: 3, max: 11, st: 1 }, { ty: 'range', k: 'd', v: 12.2, l: 'Kolbendurchmesser $d$', min: 8, max: 20, st: 0.1, d: 1, u: 'mm' }, { ty: 'range', k: 'D', v: 36.6, l: 'Teilkreisdurchmesser $D_Z$', min: 30, max: 60, st: 0.2, d: 1, u: 'mm' }, { ty: 'hint', t: 'Startwerte aus Übung 4.1. Die Abmessungen gehen in die Kennwerte ein, die Zeichnung ist schematisch. Drehung in Zeitlupe.' }] },
     ],
     init(s) { s.th = 10; s.a = s.al; },
+    over: (s, x, y) => d3(s) && x < 690 && y < 415,
+    hit(s, x, y, t) { if (t === 'down') s.zug = d3(s) && x < 690 && y < 415 ? [x, y, s.gier, s.neig] : null; else if (t === 'up') s.zug = null; else if (s.zug) { const [a, b, c, d] = s.zug; s.gier = mod(Math.round(c + (x - a) * 0.5) + 180, 360) - 180; s.neig = clamp(Math.round(d + (y - b) * 0.5), -90, 90); } },
     step(s, dt) { s.a += clamp(s.al - s.a, -40 * dt, 40 * dt); s.th += (s.n / 1800) * 70 * dt; },
     draw(g, s) {
       const C = g.c, cy = 215, xw = 130, R = 92, ta = Math.tan(s.a * RAD), z = s.z, rk = Math.min(17, (R * Math.PI) / z * 0.62), hell = (c, a) => c + a;
+      const ks = []; for (let k = 0; k < z; k++) { const a = s.th + (k * 360) / z, y = R * Math.cos(a * RAD), t = Math.sin(a * RAD), saug = t * sgn(ta) > 0; ks.push({ a, y, t, f: Math.abs(ta) < 0.01 || Math.abs(t) < 0.05 ? null : saug }); }
+      const raum = s.ans === '3d' && EA.pumpe3d(g, { x: 0, y: 8, w: 690, h: 400, teile: s.namen, gier: s.gier, neig: s.neig, zoom: s.zoom / 100, s, R, xw, rk, art: s.art });
+      if (raum) raumText(g, s, raum, R, xw, rk); else {
+        if (s.ans === '3d') g.text('Dieser Browser kann die 3D-Ansicht nicht anzeigen (WebGL fehlt).', 20, 14, { size: 13, c: C.red });
       g.rect(20, cy - 13, 470, 26, { fill: C.fill2, w: 1.6 }); g.line(5, cy, 510, cy, { c: C.muted, w: 1, dash: [10, 4, 2, 4] });
       // Schrägscheibe
       g.at(xw - 22, cy, s.a, () => { g.rect(-12, -138, 26, 276, { fill: C.V, w: 1.8, r: 4 }); }); g.line(xw - 22, cy - 150, xw - 22, cy + 150, { c: C.muted, w: 1, dash: [6, 4] }); if (Math.abs(s.a) > 2) { g.carr(xw - 22, cy, 150, 0, s.a, { w: 1.6, s: 10 }); g.m('α', ...g.pol(xw - 22, cy, 166, s.a / 2), { al: 'c', size: 21 }); }
       // Zylinderblock
       g.rect(232, cy - 126, 190, 252, { fill: C.fill, w: 1.8, r: 4 }); g.rect(422, cy - 126, 14, 252, { fill: C.fill2, w: 1.8 });
-      const ks = []; for (let k = 0; k < z; k++) { const a = s.th + (k * 360) / z, y = R * Math.cos(a * RAD), t = Math.sin(a * RAD), saug = t * sgn(ta) > 0; ks.push({ a, y, t, f: Math.abs(ta) < 0.01 || Math.abs(t) < 0.05 ? null : saug }); }
       ks.slice().sort((a, b) => b.t - a.t).forEach((k) => { const y = cy - k.y, xs = xw + k.y * ta, fr = k.t < 0; g.alpha(fr ? 1 : 0.4, () => { const xk = xs + 148; g.rect(236, y - rk, 186, 2 * rk, { fill: C.bg, w: 1.4 }); g.rect(xk, y - rk, 422 - xk, 2 * rk, { fill: k.f === null ? C.fill2 : k.f ? C.tank : C.press, c: C.ink, w: 1 }); g.rect(xs + 12, y - rk + 1, xk - xs - 12, 2 * rk - 2, { fill: C.fill2, w: 1.4, r: 2 }); g.at(xs, y, s.a, () => g.rect(-7, -15, 9, 30, { fill: C.ink2, w: 1, r: 2 })); g.circ(xs + 9, y, 9, { fill: C.fill2, w: 1.4 }); }); });
       g.rect(20, cy - 13, xw - 45, 26, { fill: C.fill2, w: 1.6 }); g.text('Schrägscheibe', xw - 15, cy + 172, { al: 'c', size: 14 }); g.text('Zylinderblock (rotiert)', 325, cy - 143, { al: 'c', size: 14 }); g.text('Steuerscheibe', 429, cy + 143, { al: 'c', size: 14 }); g.text('Gleitschuh', 190, cy + 143, { al: 'c', size: 14 });
       if (s.n) g.carr(490, cy, 24, -140, 140, { w: 2.4, s: 11 });
+      }
       // Steuerscheibe in Achsrichtung
-      const cx = 745; g.circ(cx, cy, 128, { fill: C.fill, w: 1.8 }); [[12, 168, 1], [192, 348, -1]].forEach(([a, b, q]) => { const f = Math.abs(ta) < 0.01 ? C.fill2 : q * sgn(ta) > 0 ? C.tank : C.press; g.sector(cx, cy, R - 11, R + 11, a, b, { fill: f, c: C.ink, w: 1.2 }); }); g.circ(cx, cy, R, { c: C.muted, w: 1, dash: [7, 4, 2, 4] });
+      const cx = 745; g.x.save(); if (raum) { g.x.translate(822 - 0.8 * cx, 190 - 0.8 * cy); g.x.scale(0.8, 0.8); } g.circ(cx, cy, 128, { fill: C.fill, w: 1.8 }); [[12, 168, 1], [192, 348, -1]].forEach(([a, b, q]) => { const f = Math.abs(ta) < 0.01 ? C.fill2 : q * sgn(ta) > 0 ? C.tank : C.press; g.sector(cx, cy, R - 11, R + 11, a, b, { fill: f, c: C.ink, w: 1.2 }); }); g.circ(cx, cy, R, { c: C.muted, w: 1, dash: [7, 4, 2, 4] });
       ks.forEach((k, i) => { const p = g.pol(cx, cy, R, k.a); g.circ(...p, rk, { fill: C.bg, c: C.ink, w: 2.4 }); g.circ(...p, rk - 5, { fill: k.f === null ? C.fill2 : k.f ? C.tank : C.press }); if (!i) g.circ(...p, 3.5, { fill: '#fff' }); }); g.circ(cx, cy, 20, { fill: C.fill2, w: 1.6 }); if (s.n) g.carr(cx, cy, 44, -40, 60, { w: 2.6, s: 13 });
-      g.text('Steuerscheibe mit Nieren', cx, cy - 143, { al: 'c', size: 14 }); const lr = Math.abs(ta) < 0.01 ? ['', ''] : ta > 0 ? ['Druckseite', 'Saugseite'] : ['Saugseite', 'Druckseite']; const co = (t) => (t[0] === 'D' ? C.press : C.tank); g.text(lr[0], cx - 138, cy, { al: 'r', size: 15, b: 1, c: co(lr[0]) }); g.text(lr[1], cx + 138, cy, { size: 15, b: 1, c: co(lr[1]) }); if (!lr[0]) g.text('Nullförderung: kein Hub', cx, cy + 148, { al: 'c', size: 15, b: 1, c: C.red });
+      g.text('Steuerscheibe mit Nieren', cx, cy - 143, { al: 'c', size: 14 }); const lr = Math.abs(ta) < 0.01 ? ['', ''] : ta > 0 ? ['Druckseite', 'Saugseite'] : ['Saugseite', 'Druckseite']; const co = (t) => (t[0] === 'D' ? C.press : C.tank); if (raum) [-1, 1].forEach((q, i) => g.text(lr[i], cx + q * 68, cy + 150, { al: 'c', size: 18, b: 1, c: co(lr[i]) })); else { g.text(lr[0], cx - 138, cy, { al: 'r', size: 15, b: 1, c: co(lr[0]) }); g.text(lr[1], cx + 138, cy, { size: 15, b: 1, c: co(lr[1]) }); } if (!lr[0]) g.text('Nullförderung: kein Hub', cx, cy + 148, { al: 'c', size: 15, b: 1, c: C.red }); g.x.restore();
       const a = mod(s.th, 360), mean = z / Math.PI; g.plot({ x: 70, y: 432, w: 860, h: 66, fs: 13, xr: [0, 360], yr: [0, 1.2], yt: [0, 1], xt: [0, 60, 120, 180, 240, 300, 360], xl: 'Drehwinkel / °', yl: 'Förderstrom Q / Q_{th}', yo: 10, series: [...Array.from({ length: z }, (_, k) => ({ f: (x) => (Math.max(0, Math.sin((x + (k * 360) / z) * RAD)) * Math.abs(s.a) / 25) / mean, c: C.muted, w: 1 })), { f: (x) => ((summe(z, x) / mean) * Math.abs(s.a)) / 25, n: 500, c: C.press, w: 2.6, l: 'Summe' }], v: [[a, C.ink, 1.4]] });
     },
     info(s) { const a = ax(s); return [['Verdrängungsvolumen $V_g$', n(a.Vg, 2), 'cm³'], ['Kolbenhub $h$', n(Math.abs(a.h), 1), 'mm'], ['Förderstrom $Q$', n(a.Q, 1), 'l/min'], ['Antriebsmoment $M$', n(a.M, 1), 'Nm'], ['Hydraulische Leistung', n(a.P, 1), 'kW'], ['Antriebsleistung', n(a.Pan, 1), 'kW'], ['Ungleichförmigkeitsgrad $δ$', n(delta(s.z), 1), '%']]; },
